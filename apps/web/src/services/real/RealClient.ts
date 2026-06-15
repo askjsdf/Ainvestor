@@ -1,0 +1,320 @@
+/**
+ * RealClient —— 对接真后端（REST + WebSocket），实现与 MockClient 相同的 AInvestorClient 契约。
+ * 通过 VITE_API_BASE 启用（见 services/index.ts）。组件零改动。
+ */
+import type {
+  User,
+  Project,
+  Source,
+  Report,
+  Deliverable,
+  Blocker,
+  Run,
+  ChatMessage,
+  AgentEvent,
+  AgentId,
+  EventHandler,
+  Unsubscribe,
+  Intervention,
+} from '@ainvestor/shared';
+import type {
+  AInvestorClient,
+  LoginInput,
+  RegisterInput,
+  CreateProjectInput,
+  ModelConfig,
+  UpdateModelInput,
+  MessageRefs,
+} from '../client';
+
+const TOKEN_KEY = 'ainvestor.tokens';
+const USER_KEY = 'ainvestor.user';
+
+export class RealClient implements AInvestorClient {
+  private base: string;
+  private wsBase: string;
+  private user: User | null = null;
+  private access = '';
+  private refresh = '';
+
+  constructor(base: string) {
+    this.base = base.replace(/\/$/, '');
+    this.wsBase = this.base.replace(/^http/, 'ws');
+    try {
+      const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
+      if (t) {
+        this.access = t.accessToken;
+        this.refresh = t.refreshToken;
+      }
+      this.user = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private async req<T>(path: string, init?: RequestInit, retry = true): Promise<T> {
+    const res = await fetch(`${this.base}${path}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(this.access ? { Authorization: `Bearer ${this.access}` } : {}),
+        ...(init?.headers ?? {}),
+      },
+    });
+    if (res.status === 401 && retry && this.refresh) {
+      const ok = await this.tryRefresh();
+      if (ok) return this.req<T>(path, init, false);
+    }
+    if (!res.ok) throw new Error(`${res.status} ${path}`);
+    const text = await res.text();
+    return (text ? JSON.parse(text) : null) as T;
+  }
+
+  private async tryRefresh(): Promise<boolean> {
+    try {
+      const res = await fetch(`${this.base}/api/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: this.refresh }),
+      });
+      if (!res.ok) return false;
+      const t = await res.json();
+      this.access = t.accessToken;
+      this.refresh = t.refreshToken;
+      localStorage.setItem(TOKEN_KEY, JSON.stringify(t));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async login(input: LoginInput): Promise<User> {
+    const r = await this.req<{ user: User; accessToken: string; refreshToken: string }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    this.access = r.accessToken;
+    this.refresh = r.refreshToken;
+    this.user = r.user;
+    localStorage.setItem(TOKEN_KEY, JSON.stringify({ accessToken: r.accessToken, refreshToken: r.refreshToken }));
+    localStorage.setItem(USER_KEY, JSON.stringify(r.user));
+    return r.user;
+  }
+
+  async register(input: RegisterInput): Promise<User> {
+    const r = await this.req<{ user: User; accessToken: string; refreshToken: string }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    this.access = r.accessToken;
+    this.refresh = r.refreshToken;
+    this.user = r.user;
+    localStorage.setItem(TOKEN_KEY, JSON.stringify({ accessToken: r.accessToken, refreshToken: r.refreshToken }));
+    localStorage.setItem(USER_KEY, JSON.stringify(r.user));
+    return r.user;
+  }
+
+  async logout(): Promise<void> {
+    this.user = null;
+    this.access = '';
+    this.refresh = '';
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+  }
+
+  getCurrentUser(): User | null {
+    return this.user;
+  }
+
+  listProjects() {
+    return this.req<Project[]>('/api/projects');
+  }
+  getProject(id: string) {
+    return this.req<Project | null>(`/api/projects/${id}`);
+  }
+  createProject(input: CreateProjectInput) {
+    return this.req<Project>('/api/projects', { method: 'POST', body: JSON.stringify(input) });
+  }
+  renameProject(id: string, name: string) {
+    return this.req<Project>(`/api/projects/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+  }
+  deleteProject(id: string) {
+    return this.req<void>(`/api/projects/${id}`, { method: 'DELETE' });
+  }
+  getSourceDetail(projectId: string, sourceId: string) {
+    return this.req<{ id: string; name: string; kind: string; parseStatus?: string; text: string }>(
+      `/api/projects/${projectId}/sources/${sourceId}`,
+    );
+  }
+
+  listSources(projectId: string) {
+    return this.req<Source[]>(`/api/projects/${projectId}/sources`);
+  }
+  async uploadSource(projectId: string, file: File): Promise<Source> {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch(`${this.base}/api/projects/${projectId}/sources`, {
+      method: 'POST',
+      headers: this.access ? { Authorization: `Bearer ${this.access}` } : {},
+      body: fd, // 不手动设 Content-Type，浏览器自动带 boundary
+    });
+    if (!res.ok) throw new Error(`${res.status} upload`);
+    return res.json();
+  }
+
+  async getSourceFileUrl(projectId: string, sourceId: string) {
+    const res = await fetch(`${this.base}/api/projects/${projectId}/sources/${sourceId}/raw`, {
+      headers: { Authorization: `Bearer ${this.access}` },
+    });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const contentType = res.headers.get('Content-Type') || blob.type || 'application/octet-stream';
+    return { url: URL.createObjectURL(blob), contentType };
+  }
+
+  async downloadSource(projectId: string, sourceId: string, filename: string) {
+    const res = await fetch(`${this.base}/api/projects/${projectId}/sources/${sourceId}/raw`, {
+      headers: { Authorization: `Bearer ${this.access}` },
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  getRun(projectId: string) {
+    return this.req<Run | null>(`/api/projects/${projectId}/run`);
+  }
+  listReports(projectId: string) {
+    return this.req<Report[]>(`/api/projects/${projectId}/reports`);
+  }
+  listDocumentVersions(projectId: string, lineageId: string) {
+    return this.req<Report[]>(`/api/projects/${projectId}/documents/${lineageId}/versions`);
+  }
+  listDeliverables(projectId: string) {
+    return this.req<Deliverable[]>(`/api/projects/${projectId}/deliverables`);
+  }
+  async downloadDeliverable(projectId: string, deliverableId: string, filename: string) {
+    const res = await fetch(`${this.base}/api/projects/${projectId}/deliverables/${deliverableId}/download`, {
+      headers: { Authorization: `Bearer ${this.access}` },
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+  async exportReport(projectId: string, reportId: string, filename: string) {
+    const res = await fetch(`${this.base}/api/projects/${projectId}/reports/${reportId}/export`, {
+      headers: { Authorization: `Bearer ${this.access}` },
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+  private async downloadUrl(path: string) {
+    const res = await fetch(`${this.base}${path}`, { headers: { Authorization: `Bearer ${this.access}` } });
+    if (!res.ok) return;
+    const dispo = res.headers.get('Content-Disposition') || '';
+    const m = dispo.match(/filename\*=UTF-8''([^;]+)/);
+    const filename = m ? decodeURIComponent(m[1]) : 'download';
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+  async exportDocument(projectId: string, docId: string, format: 'word' | 'pdf' | 'ppt') {
+    await this.downloadUrl(`/api/projects/${projectId}/documents/${docId}/export?format=${format}`);
+  }
+  async exportBundle(projectId: string, format: 'word' | 'pdf' | 'ppt') {
+    await this.downloadUrl(`/api/projects/${projectId}/export?format=${format}`);
+  }
+
+  listBlockers(projectId: string) {
+    return this.req<Blocker[]>(`/api/projects/${projectId}/blockers`);
+  }
+  listChat(projectId: string) {
+    return this.req<ChatMessage[]>(`/api/projects/${projectId}/chat`);
+  }
+
+  async startWorkflow(projectId: string, workflowId: string) {
+    await this.req(`/api/projects/${projectId}/workflows/${workflowId}`, { method: 'POST' });
+  }
+  async sendTeamMessage(projectId: string, text: string, mentions?: AgentId[], refs?: MessageRefs) {
+    await this.req(`/api/projects/${projectId}/team/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ text, mentions: mentions ?? [], refs }),
+    });
+  }
+  async sendPrivateMessage(projectId: string, agentId: AgentId, text: string, refs?: MessageRefs) {
+    await this.req(`/api/projects/${projectId}/private/${agentId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ text, refs }),
+    });
+  }
+  async intervene(intervention: Intervention) {
+    await this.req(`/api/projects/${intervention.projectId}/interventions`, {
+      method: 'POST',
+      body: JSON.stringify({ kind: intervention.kind, payload: intervention.payload }),
+    });
+  }
+
+  async updateProfile(name: string): Promise<User> {
+    const r = await this.req<{ user: User }>('/api/settings/profile', { method: 'PUT', body: JSON.stringify({ name }) });
+    this.user = r.user;
+    localStorage.setItem(USER_KEY, JSON.stringify(r.user));
+    return r.user;
+  }
+
+  async getModelConfig(): Promise<ModelConfig> {
+    return this.req<ModelConfig>('/api/settings/model');
+  }
+
+  async updateModelConfig(input: UpdateModelInput): Promise<void> {
+    await this.req('/api/settings/model', {
+      method: 'PUT',
+      body: JSON.stringify({
+        mode: input.mode,
+        provider: input.provider,
+        model: input.model,
+        apiKey: input.apiKey || '',
+        baseUrl: input.baseUrl || input.baseURL || '',
+      }),
+    });
+  }
+
+  subscribe(projectId: string, handler: EventHandler): Unsubscribe {
+    const ws = new WebSocket(`${this.wsBase}/ws?projectId=${projectId}&token=${encodeURIComponent(this.access)}`);
+    ws.onmessage = (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        if (data.type === 'hello-ok') return; // 握手确认，非业务事件
+        handler(data as AgentEvent);
+      } catch {
+        /* ignore */
+      }
+    };
+    return () => {
+      try {
+        ws.close();
+      } catch {
+        /* ignore */
+      }
+    };
+  }
+}

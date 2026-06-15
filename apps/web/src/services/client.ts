@@ -1,0 +1,126 @@
+/**
+ * AInvestorClient — 前端与后端之间的唯一接口。
+ *
+ * 当前由 RealClient 实现（REST + WebSocket）。
+ * 组件只依赖这个契约，不直接散落请求地址。
+ */
+
+import type {
+  User,
+  Project,
+  Source,
+  Report,
+  Deliverable,
+  Blocker,
+  Run,
+  ChatMessage,
+  AgentId,
+  EventHandler,
+  Unsubscribe,
+  Intervention,
+} from '@ainvestor/shared';
+
+export interface LoginInput {
+  email: string;
+  password: string;
+}
+
+export interface RegisterInput {
+  name: string;
+  email: string;
+  password: string;
+}
+
+export interface CreateProjectInput {
+  name: string;
+  industry: string;
+  financingRound: string;
+  description?: string;
+}
+
+export type LlmMode = 'local' | 'cloud';
+
+/** 聊天中引用的文件（上传资料 + AI 报告），其内容会被带入 agent 上下文 */
+export interface MessageRefs {
+  sources?: string[];
+  reports?: string[];
+}
+
+export interface ModelConfig {
+  provider: string;
+  model: string;
+  mode: LlmMode;
+  apiKey: string;
+  baseUrl: string;
+  baseURL?: string;
+}
+
+export interface UpdateModelInput {
+  provider: string;
+  model: string;
+  mode: LlmMode;
+  apiKey: string;
+  baseUrl: string;
+  baseURL?: string;
+}
+
+export interface AInvestorClient {
+  // ---- 鉴权 ----
+  login(input: LoginInput): Promise<User>;
+  register(input: RegisterInput): Promise<User>;
+  logout(): Promise<void>;
+  getCurrentUser(): User | null;
+
+  // ---- 项目 ----
+  listProjects(): Promise<Project[]>;
+  getProject(id: string): Promise<Project | null>;
+  createProject(input: CreateProjectInput): Promise<Project>;
+  renameProject(id: string, name: string): Promise<Project>;
+  deleteProject(id: string): Promise<void>;
+  /** 取资料详情（含解析文本，用于预览） */
+  getSourceDetail(projectId: string, sourceId: string): Promise<{ id: string; name: string; kind: string; parseStatus?: string; text: string }>;
+
+  // ---- 资料（左栏） ----
+  listSources(projectId: string): Promise<Source[]>;
+  /** 上传资料文件（真实文件，后端解析为文本供 Agent 使用） */
+  uploadSource(projectId: string, file: File): Promise<Source>;
+  /** 下载用户上传的原始文件 */
+  downloadSource(projectId: string, sourceId: string, filename: string): Promise<void>;
+  /** 取原始文件的本地 blob URL（带鉴权拉取后生成，用于浏览器内原生预览）；用完需 revoke */
+  getSourceFileUrl(projectId: string, sourceId: string): Promise<{ url: string; contentType: string } | null>;
+
+  // ---- 一次分析的运行态 ----
+  getRun(projectId: string): Promise<Run | null>;
+  listReports(projectId: string): Promise<Report[]>;
+  /** 取某逻辑文档(lineage)的全部版本（正序） */
+  listDocumentVersions(projectId: string, lineageId: string): Promise<Report[]>;
+  listDeliverables(projectId: string): Promise<Deliverable[]>;
+  /** 下载交付物（触发浏览器下载） */
+  downloadDeliverable(projectId: string, deliverableId: string, filename: string): Promise<void>;
+  /** 导出单份报告为 Word（旧接口，保留兼容） */
+  exportReport(projectId: string, reportId: string, filename: string): Promise<void>;
+  /** 统一导出：单篇文档 → word/pdf/ppt */
+  exportDocument(projectId: string, docId: string, format: 'word' | 'pdf' | 'ppt'): Promise<void>;
+  /** 统一导出：整套（全部最新文档） → word/pdf/ppt */
+  exportBundle(projectId: string, format: 'word' | 'pdf' | 'ppt'): Promise<void>;
+  listBlockers(projectId: string): Promise<Blocker[]>;
+  listChat(projectId: string): Promise<ChatMessage[]>;
+
+  // ---- 发起分析 ----
+  /** 点右侧固定流程按钮 */
+  startWorkflow(projectId: string, workflowId: string): Promise<void>;
+  /** 团队群聊发言：无 @ 默认给总监；@ 专家则该专家在群里直接答（mentions=被 @ 的专家） */
+  sendTeamMessage(projectId: string, text: string, mentions?: AgentId[], refs?: MessageRefs): Promise<void>;
+  /** 私聊某专家（独立上下文、多轮记忆） */
+  sendPrivateMessage(projectId: string, agentId: AgentId, text: string, refs?: MessageRefs): Promise<void>;
+  /** 用户介入（解决阻塞/暂停/终止/重跑） */
+  intervene(intervention: Intervention): Promise<void>;
+
+  // ---- 设置 ----
+  updateProfile(name: string): Promise<User>;
+  getModelConfig(): Promise<ModelConfig>;
+  updateModelConfig(input: UpdateModelInput): Promise<void>;
+
+  // ---- 实时事件订阅（WS 抽象） ----
+  subscribe(projectId: string, handler: EventHandler): Unsubscribe;
+}

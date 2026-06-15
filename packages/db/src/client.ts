@@ -1,0 +1,124 @@
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import * as schema from './schema';
+
+/**
+ * 开发/自测用 PGlite（进程内嵌 Postgres，wasm，零安装）。
+ * 生产切真 Postgres：换成 drizzle-orm/node-postgres + 连接串即可，schema 不变。
+ * 传入 dataDir（文件路径）则持久化，否则内存（每次启动重置）。
+ */
+export function createDb(dataDir?: string) {
+  const pg = new PGlite(dataDir);
+  const db = drizzle(pg, { schema });
+  return { pg, db };
+}
+
+export type Db = ReturnType<typeof createDb>['db'];
+
+/** 建表（CREATE TABLE IF NOT EXISTS，与 schema.ts 对齐） */
+export async function initSchema(pg: PGlite): Promise<void> {
+  await pg.exec(`
+    CREATE TABLE IF NOT EXISTS organizations (
+      id text PRIMARY KEY, name text NOT NULL, type text NOT NULL DEFAULT 'VC',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS users (
+      id text PRIMARY KEY, name text NOT NULL, email text NOT NULL UNIQUE,
+      password_hash text NOT NULL, role text NOT NULL DEFAULT 'im',
+      avatar text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS staff (
+      id text PRIMARY KEY, org_id text NOT NULL, user_id text NOT NULL,
+      status text NOT NULL DEFAULT 'active', joined_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS staff_org_user_idx ON staff(org_id, user_id);
+    CREATE TABLE IF NOT EXISTS projects (
+      id text PRIMARY KEY, org_id text NOT NULL, name text NOT NULL,
+      industry text NOT NULL DEFAULT '', financing_round text NOT NULL DEFAULT '',
+      stage text NOT NULL DEFAULT 'bp', risk_level text NOT NULL DEFAULT 'medium',
+      ai_confidence integer NOT NULL DEFAULT 0, description text NOT NULL DEFAULT '',
+      fact_card text,
+      owner_user_id text, owner_name text NOT NULL DEFAULT '',
+      radar jsonb NOT NULL DEFAULT '[]', source_count integer NOT NULL DEFAULT 0,
+      analyzed_percent integer NOT NULL DEFAULT 0, active_run_id text,
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS projects_org_idx ON projects(org_id);
+    CREATE TABLE IF NOT EXISTS sources (
+      id text PRIMARY KEY, project_id text NOT NULL, name text NOT NULL, kind text NOT NULL,
+      size text NOT NULL DEFAULT '', storage_key text, parse_status text NOT NULL DEFAULT 'pending',
+      parsed_text text, generated_by_agent_id text, created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS sources_project_idx ON sources(project_id);
+    CREATE TABLE IF NOT EXISTS runs (
+      id text PRIMARY KEY, project_id text NOT NULL, status text NOT NULL DEFAULT 'running',
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS run_nodes (
+      id text PRIMARY KEY, run_id text NOT NULL, workflow_id text NOT NULL, title text NOT NULL,
+      status text NOT NULL DEFAULT 'pending', agent_ids jsonb NOT NULL DEFAULT '[]',
+      progress integer NOT NULL DEFAULT 0, started_at timestamptz, completed_at timestamptz
+    );
+    CREATE INDEX IF NOT EXISTS run_nodes_run_idx ON run_nodes(run_id);
+    CREATE TABLE IF NOT EXISTS reports (
+      id text PRIMARY KEY, project_id text NOT NULL, run_id text NOT NULL, agent_id text NOT NULL,
+      kind text NOT NULL DEFAULT 'report',
+      title text NOT NULL, markdown text NOT NULL DEFAULT '', content jsonb, scores jsonb, radar jsonb,
+      total_score real, conclusion text, conversation_id text,
+      lineage_id text, version integer NOT NULL DEFAULT 1, is_latest boolean NOT NULL DEFAULT true,
+      status text NOT NULL DEFAULT 'draft',
+      created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS reports_project_idx ON reports(project_id);
+    CREATE TABLE IF NOT EXISTS deliverables (
+      id text PRIMARY KEY, project_id text NOT NULL, name text NOT NULL, kind text NOT NULL,
+      status text NOT NULL DEFAULT 'generating', progress integer NOT NULL DEFAULT 0,
+      storage_key text, report_id text, conversation_id text, updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS blockers (
+      id text PRIMARY KEY, project_id text NOT NULL, agent_id text NOT NULL, kind text NOT NULL,
+      description text NOT NULL, priority text NOT NULL DEFAULT 'medium', status text NOT NULL DEFAULT 'pending',
+      recommended_action text, created_at timestamptz NOT NULL DEFAULT now(), resolved_at timestamptz
+    );
+    CREATE TABLE IF NOT EXISTS conversations (
+      id text PRIMARY KEY, project_id text NOT NULL, kind text NOT NULL,
+      agent_id text, created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS conversations_project_idx ON conversations(project_id);
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id text PRIMARY KEY, project_id text NOT NULL, conversation_id text NOT NULL DEFAULT '',
+      run_id text, author_type text NOT NULL, agent_id text, mentions jsonb,
+      content text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS chat_project_idx ON chat_messages(project_id);
+    CREATE TABLE IF NOT EXISTS event_log (
+      id text PRIMARY KEY, project_id text NOT NULL, seq bigint NOT NULL, type text NOT NULL,
+      payload jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS event_log_proj_seq_idx ON event_log(project_id, seq);
+    CREATE TABLE IF NOT EXISTS agent_configs (
+      id text PRIMARY KEY, org_id text NOT NULL, agent_id text, provider text NOT NULL,
+      model text NOT NULL, settings jsonb NOT NULL DEFAULT '{}'
+    );
+    CREATE TABLE IF NOT EXISTS usage_records (
+      id text PRIMARY KEY, org_id text NOT NULL, project_id text, tokens integer NOT NULL DEFAULT 0,
+      cost numeric NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now()
+    );
+  `);
+
+  // ── 迁移：为已存在的旧库补列（首次升级到"双对话域"架构）──
+  await pg.exec(`
+    ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS conversation_id text NOT NULL DEFAULT '';
+    ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS mentions jsonb;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS conversation_id text;
+    ALTER TABLE deliverables ADD COLUMN IF NOT EXISTS conversation_id text;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'report';
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS content jsonb;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS lineage_id text;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS is_latest boolean NOT NULL DEFAULT true;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS fact_card text;
+    CREATE INDEX IF NOT EXISTS chat_conversation_idx ON chat_messages(conversation_id);
+    CREATE INDEX IF NOT EXISTS reports_lineage_idx ON reports(lineage_id);
+  `);
+}
