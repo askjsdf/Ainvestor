@@ -232,3 +232,13 @@ export const usageRecords = pgTable('usage_records', {
   cost: numeric('cost').notNull().default('0'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** 内测邀请码：一码一用。used_at 为空=未用；expires_at 为空=永不过期。 */
+export const inviteCodes = pgTable('invite_codes', {
+  code: text('code').primaryKey(),
+  note: text('note').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  usedByUserId: text('used_by_user_id'),
+});

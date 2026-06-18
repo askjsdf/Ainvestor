@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mail, Lock, Loader2, ArrowRight, UserRound } from 'lucide-react';
+import { Mail, Lock, Loader2, ArrowRight, UserRound, Ticket } from 'lucide-react';
 import { useAppStore } from '@/store/appStore';
 
 function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
@@ -20,6 +20,7 @@ export function LoginPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -30,13 +31,18 @@ export function LoginPage() {
     setError('');
     try {
       if (mode === 'register') {
-        await register({ name, email, password });
+        await register({ name, email, password, inviteCode: inviteCode.trim() });
       } else {
         await login({ email, password });
       }
       navigate('/projects');
-    } catch {
-      setError(mode === 'login' ? '邮箱或密码不正确。' : '注册失败，请换一个邮箱或稍后再试。');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (mode === 'register' && msg.includes('403')) {
+        setError('邀请码无效或已被使用。');
+      } else {
+        setError(mode === 'login' ? '邮箱或密码不正确。' : '注册失败，请检查邀请码或换一个邮箱。');
+      }
     } finally {
       setLoading(false);
     }
@@ -121,7 +127,7 @@ export function LoginPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-transparent px-2.5 py-3 text-sm font-medium text-neutral-900 outline-none"
-                  placeholder="admin@ainvestor.ai"
+                  placeholder="you@example.com"
                   autoComplete="email"
                   required
                 />
@@ -137,12 +143,30 @@ export function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-transparent px-2.5 py-3 text-sm font-medium text-neutral-900 outline-none"
-                  placeholder="ainvestor2024"
+                  placeholder="请输入密码"
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   required
                 />
               </div>
             </div>
+
+            {mode === 'register' && (
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-neutral-500">内测邀请码</label>
+                <div className="ios26-input flex items-center rounded-[14px] px-3">
+                  <Ticket size={16} className="text-neutral-400" />
+                  <input
+                    type="text"
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                    className="w-full bg-transparent px-2.5 py-3 text-sm font-medium uppercase tracking-wider text-neutral-900 outline-none"
+                    placeholder="AINV-XXXX-XXXX"
+                    autoComplete="off"
+                    required
+                  />
+                </div>
+              </div>
+            )}
 
             {error && (
               <div className="rounded-[14px] border border-rose-100 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-600">

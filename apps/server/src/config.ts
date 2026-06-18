@@ -15,6 +15,11 @@ export const config = {
   corsOrigins: (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   /** 上传文件大小上限（字节），默认 30MB */
   maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES ?? 30 * 1024 * 1024),
+  /** 内测邀请码种子文件（一行一个码，启动时幂等导入）。相对路径基于 apps/server。 */
+  inviteSeedFile: process.env.INVITE_SEED_FILE || './invite-codes.txt',
+  /** 管理员账号（用于堵默认口令后门）：生产环境需显式设 ADMIN_PASSWORD 才会创建/重置管理员 */
+  adminEmail: process.env.ADMIN_EMAIL || 'admin@ainvestor.ai',
+  adminPassword: process.env.ADMIN_PASSWORD || '',
   // LLM（B3 起用；现在留空 → 走 MockRunner）
   llm: {
     provider: process.env.LLM_PROVIDER ?? 'mock',

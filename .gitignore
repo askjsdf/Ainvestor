@@ -15,3 +15,8 @@ openclaw-office/
 demo-data*/
 blobs/
 *-files/
+
+# 内测邀请码（机密，绝不入公开仓库）
+docs/邀请码.md
+invite-codes.txt
+apps/server/invite-codes.txt

@@ -1,5 +1,6 @@
 import { createDb, initSchema, schema } from '@ainvestor/db';
 import { eq } from 'drizzle-orm';
+import { existsSync, readFileSync } from 'node:fs';
 import type {
   Project,
   Source,
@@ -20,21 +21,58 @@ export { db, pg, schema };
 export async function bootstrapDb(): Promise<void> {
   await initSchema(pg);
   await migrateConversations();
-  const existing = await db.select().from(schema.organizations).limit(1);
-  if (existing.length > 0) return;
+  await seedInviteCodes();
+  await ensureAdmin();
+}
 
-  // 初始机构 + 管理员账户（首次启动时创建）
-  await db.insert(schema.organizations).values({ id: 'org1', name: '我的投资机构', type: 'VC' });
-  const userId = 'u1';
+/** 从种子文件幂等导入邀请码（一行一个；# 开头为注释）。已存在的码不动（保留 used 状态）。 */
+async function seedInviteCodes(): Promise<void> {
+  const file = config.inviteSeedFile;
+  if (!file || !existsSync(file)) return;
+  const codes = readFileSync(file, 'utf8')
+    .split(/\r?\n/)
+    .map((l) => l.trim().toUpperCase())
+    .filter((l) => l && !l.startsWith('#'));
+  let added = 0;
+  for (const code of codes) {
+    const r = await db.insert(schema.inviteCodes).values({ code, note: 'seed' }).onConflictDoNothing().returning({ code: schema.inviteCodes.code });
+    if (r.length) added++;
+  }
+  if (codes.length) console.log(`[db] 邀请码种子：文件含 ${codes.length} 个，新增 ${added} 个（其余已存在）`);
+}
+
+/**
+ * 管理员账号处理（堵默认口令后门）：
+ * - 设了 ADMIN_PASSWORD：存在则重置其密码（覆盖泄露的旧默认口令），不存在则创建。
+ * - 没设 ADMIN_PASSWORD：生产环境不创建默认管理员（避免公开口令后门）；开发环境用便捷默认口令。
+ */
+async function ensureAdmin(): Promise<void> {
+  const email = config.adminEmail;
+  const password = config.adminPassword || (config.isProd ? '' : 'ainvestor2024');
+  if (!password) {
+    console.warn('[db] 生产环境未设 ADMIN_PASSWORD：跳过默认管理员创建（如需管理员请在 .env.local 设置 ADMIN_PASSWORD 后重启）');
+    return;
+  }
+  const [existing] = await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1);
+  if (existing) {
+    // 重置密码（幂等）——把线上历史遗留的 admin/ainvestor2024 后门覆盖掉
+    await db.update(schema.users).set({ passwordHash: await hashPassword(password) }).where(eq(schema.users.id, existing.id));
+    console.log(`[db] 已重置管理员密码：${email}`);
+    return;
+  }
+  const orgId = uid('org_');
+  const userId = uid('u_');
+  await db.insert(schema.organizations).values({ id: orgId, name: '我的投资机构', type: 'VC' });
   await db.insert(schema.users).values({
     id: userId,
     name: '管理员',
-    email: 'admin@ainvestor.ai',
-    passwordHash: await hashPassword('ainvestor2024'),
+    email,
+    passwordHash: await hashPassword(password),
     role: 'im',
     avatar: 'https://api.dicebear.com/9.x/notionists/svg?seed=admin&backgroundColor=c7d2fe',
   });
-  await db.insert(schema.staff).values({ id: uid(), orgId: 'org1', userId, status: 'active' });
+  await db.insert(schema.staff).values({ id: uid(), orgId, userId, status: 'active' });
+  console.log(`[db] 已创建管理员账号：${email}`);
 }
 
 /**

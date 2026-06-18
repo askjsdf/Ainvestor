@@ -104,6 +104,11 @@ export async function initSchema(pg: PGlite): Promise<void> {
       id text PRIMARY KEY, org_id text NOT NULL, project_id text, tokens integer NOT NULL DEFAULT 0,
       cost numeric NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE TABLE IF NOT EXISTS invite_codes (
+      code text PRIMARY KEY, note text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz,
+      used_at timestamptz, used_by_user_id text
+    );
   `);
 
   // ── 迁移：为已存在的旧库补列（首次升级到"双对话域"架构）──
