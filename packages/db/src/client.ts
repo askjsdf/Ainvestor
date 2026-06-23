@@ -37,7 +37,7 @@ export async function initSchema(pg: PGlite): Promise<void> {
       industry text NOT NULL DEFAULT '', financing_round text NOT NULL DEFAULT '',
       stage text NOT NULL DEFAULT 'bp', risk_level text NOT NULL DEFAULT 'medium',
       ai_confidence integer NOT NULL DEFAULT 0, description text NOT NULL DEFAULT '',
-      fact_card text,
+      fact_card text, overview jsonb, current_stage text,
       owner_user_id text, owner_name text NOT NULL DEFAULT '',
       radar jsonb NOT NULL DEFAULT '[]', source_count integer NOT NULL DEFAULT 0,
       analyzed_percent integer NOT NULL DEFAULT 0, active_run_id text,
@@ -64,7 +64,7 @@ export async function initSchema(pg: PGlite): Promise<void> {
       id text PRIMARY KEY, project_id text NOT NULL, run_id text NOT NULL, agent_id text NOT NULL,
       kind text NOT NULL DEFAULT 'report',
       title text NOT NULL, markdown text NOT NULL DEFAULT '', content jsonb, scores jsonb, radar jsonb,
-      total_score real, conclusion text, conversation_id text,
+      total_score real, conclusion text, conversation_id text, "references" jsonb, internal_refs jsonb, trace jsonb,
       lineage_id text, version integer NOT NULL DEFAULT 1, is_latest boolean NOT NULL DEFAULT true,
       status text NOT NULL DEFAULT 'draft',
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
@@ -122,7 +122,12 @@ export async function initSchema(pg: PGlite): Promise<void> {
     ALTER TABLE reports ADD COLUMN IF NOT EXISTS lineage_id text;
     ALTER TABLE reports ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
     ALTER TABLE reports ADD COLUMN IF NOT EXISTS is_latest boolean NOT NULL DEFAULT true;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS "references" jsonb;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS internal_refs jsonb;
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS trace jsonb;
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS fact_card text;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS overview jsonb;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS current_stage text;
     CREATE INDEX IF NOT EXISTS chat_conversation_idx ON chat_messages(conversation_id);
     CREATE INDEX IF NOT EXISTS reports_lineage_idx ON reports(lineage_id);
   `);

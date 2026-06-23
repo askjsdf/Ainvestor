@@ -3,6 +3,7 @@ import { User as UserIcon, Sparkles } from 'lucide-react';
 import { AGENTS, type ChatMessage, type Report } from '@ainvestor/shared';
 import { useWorkstationStore, type AgentCard } from '@/store/workstationStore';
 import { AgentWorkCard } from './AgentWorkCard';
+import { ResearchInlineCard } from './ResearchModal';
 import { agentAvatar } from '@/lib/avatar';
 import { Markdown } from '@/components/Markdown';
 
@@ -86,6 +87,8 @@ type ChatItem =
 export function ChatView({ onOpenReport }: Props) {
   const teamChat = useWorkstationStore((s) => s.teamChat);
   const agentCards = useWorkstationStore((s) => s.agentCards);
+  const researchActive = useWorkstationStore((s) => s.research.phase !== 'idle');
+  const researchFeedLen = useWorkstationStore((s) => s.research.feed.length);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const items = useMemo(() => {
@@ -106,31 +109,34 @@ export function ChatView({ onOpenReport }: Props) {
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [items.length]);
+  }, [items.length, researchActive, researchFeedLen]);
 
   return (
     <div className="flex h-full flex-col">
       <div ref={scrollRef} className="h-full space-y-4 overflow-y-auto custom-scrollbar p-6">
-        {items.length === 0 ? (
+        {items.length === 0 && !researchActive ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-neutral-400">
             <Sparkles size={28} className="mb-3 text-neutral-300" />
             <p className="text-sm font-medium">投资团队已就位</p>
             <p className="mt-1 max-w-xs text-xs">点击右侧固定流程开始标准分析，或在下方对话框告诉投资总监你的分析重点。</p>
           </div>
         ) : (
-          items.map((item) =>
-            item.kind === 'message' ? (
-              <MessageBubble key={item.id} msg={item.msg} />
-            ) : (
-              <AgentWorkCard
-                key={item.id}
-                agentId={item.card.agentId}
-                status={item.card.status}
-                report={item.card.report}
-                onOpenReport={onOpenReport}
-              />
-            ),
-          )
+          <>
+            {items.map((item) =>
+              item.kind === 'message' ? (
+                <MessageBubble key={item.id} msg={item.msg} />
+              ) : (
+                <AgentWorkCard
+                  key={item.id}
+                  agentId={item.card.agentId}
+                  status={item.card.status}
+                  report={item.card.report}
+                  onOpenReport={onOpenReport}
+                />
+              ),
+            )}
+            <ResearchInlineCard />
+          </>
         )}
       </div>
     </div>

@@ -20,3 +20,7 @@ blobs/
 docs/邀请码.md
 invite-codes.txt
 apps/server/invite-codes.txt
+
+# 测试用的样例 BP（勿提交）
+/AInvestor*.pdf
+*.bp.pdf

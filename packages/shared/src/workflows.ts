@@ -75,6 +75,18 @@ export interface WorkflowDef {
 // ─── 9 个固定工作流 ────────────────────────────────────────────────────────────
 
 export const WORKFLOW_DEFS: WorkflowDef[] = [
+  // ⓪ 背景调查（建立项目总览：BP 提取 + 外部交叉验证 + 资料缺口）。
+  //    steps 为空：不走常规报告流程，由 orchestrator.runWorkflow 特判路由到 runBackgroundCheck。
+  {
+    id: 'background_check',
+    title: '背景调查',
+    desc: 'BP 提取 + 外部交叉验证 + 资料缺口，生成项目总览',
+    category: 'analysis',
+    icon: 'ScanSearch',
+    agentIds: [],
+    steps: [],
+  },
+
   // ① 初筛
   {
     id: 'preliminary_screening',
@@ -250,3 +262,70 @@ export const WORKFLOW_DEF_MAP: Record<string, WorkflowDef> = Object.fromEntries(
 // 向后兼容：旧代码引用 WORKFLOW_MAP / WORKFLOWS
 export const WORKFLOW_MAP = WORKFLOW_DEF_MAP;
 export const WORKFLOWS = WORKFLOW_DEFS;
+
+// ─── 固定流程「阶段」状态机 ──────────────────────────────────────────────────
+// 项目右侧固定流程 = 一串有序阶段。状态机只有「一个游标」projects.currentStage，
+// 由用户点「进入下一步」前进、点「回到此阶段」后退；AI 永远不动游标（结构上无法跳阶段）。
+// 体验完全统一：除背景调查外，每个阶段 = 一张计划卡 → 执行 → 一份报告（无例外）。
+// 尽调拆成 5 个独立节点（技术/业务/市场/法务/财务），用户逐节点推进，各自一张计划卡。
+
+export interface PipelineStageDef {
+  id: string;
+  title: string;
+  /** 主笔专家；存在即为「deep research 报告阶段」（背景调查无） */
+  agentId?: AgentId;
+  /** 产物类型，区分同一专家的不同产物（投委会=report，备忘录=memo） */
+  kind?: 'report' | 'memo';
+}
+
+export const PIPELINE_STAGES: PipelineStageDef[] = [
+  { id: 'background_check', title: '背景调查' },
+  { id: 'preliminary_screening', title: '初筛分析', agentId: 'preliminary_screening' },
+  { id: 'dd_tech', title: '技术尽调', agentId: 'tech_savvy_master' },
+  { id: 'dd_business', title: '业务尽调', agentId: 'business_analyst' },
+  { id: 'dd_market', title: '市场尽调', agentId: 'market_researcher' },
+  { id: 'dd_legal', title: '法务尽调', agentId: 'legal_expert' },
+  { id: 'dd_financial', title: '财务尽调', agentId: 'financial_analyst' },
+  { id: 'investment_analysis', title: '综合投资分析', agentId: 'investment_analyst' },
+  { id: 'devils_advocate', title: '反对派质疑', agentId: 'devils_advocate' },
+  { id: 'ic_decision', title: '投委会意见书', agentId: 'investment_manager', kind: 'report' },
+  { id: 'gen_memo', title: '投资备忘录', agentId: 'investment_manager', kind: 'memo' },
+];
+
+export const PIPELINE_STAGE_IDS: string[] = PIPELINE_STAGES.map((s) => s.id);
+export const PIPELINE_STAGE_MAP: Record<string, PipelineStageDef> = Object.fromEntries(
+  PIPELINE_STAGES.map((s) => [s.id, s]),
+);
+
+/** 尽调 5 专家（部分旧逻辑/迁移用） */
+export const DUE_DILIGENCE_AGENT_IDS: AgentId[] = [
+  'tech_savvy_master', 'business_analyst', 'market_researcher', 'legal_expert', 'financial_analyst',
+];
+
+/** deep research 报告阶段 → 主笔专家（背景调查除外的全部阶段） */
+export const DEEP_RESEARCH_STAGE_AGENT: Record<string, AgentId> = Object.fromEntries(
+  PIPELINE_STAGES.filter((s) => s.agentId).map((s) => [s.id, s.agentId as AgentId]),
+);
+
+export function isPipelineStage(id: string): boolean {
+  return id in PIPELINE_STAGE_MAP;
+}
+export function isDeepResearchStage(id: string): boolean {
+  return id in DEEP_RESEARCH_STAGE_AGENT;
+}
+
+/** 游标所在阶段的序号；非法返回 -1 */
+export function stageIndex(id: string): number {
+  return PIPELINE_STAGE_IDS.indexOf(id);
+}
+
+/** 下一阶段 id；已是最后一步返回 null */
+export function nextStageId(id: string): string | null {
+  const i = stageIndex(id);
+  return i >= 0 && i < PIPELINE_STAGE_IDS.length - 1 ? PIPELINE_STAGE_IDS[i + 1] : null;
+}
+
+/** 阶段标题 */
+export function stageTitle(id: string): string {
+  return PIPELINE_STAGE_MAP[id]?.title ?? WORKFLOW_DEF_MAP[id]?.title ?? id;
+}

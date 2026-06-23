@@ -54,10 +54,43 @@ interface WorkstationState {
   focusedAgentId: AgentId | null;
   agentCards: AgentCard[];
   loading: boolean;
+  /** 背景调查实时进度（瞬态，不落库）：滚动动作流 + 每模块当前动作 */
+  overviewProgress: {
+    feed: { moduleKey: string; kind: string; text: string; at: string }[];
+    phase: Record<string, string>;
+  };
+  /** Deep research 计划卡 + 执行态（瞬态） */
+  research: {
+    phase: 'idle' | 'planning' | 'plan' | 'running';
+    agentId: AgentId | null;
+    title: string;
+    plan: { title: string; steps: { id: number; dimension?: string; question: string; why?: string }[]; sources: string[] } | null;
+    feed: { kind: string; text: string; at: string }[];
+    /** Gemini 式思考块（实时） */
+    thinking: { title: string; text: string; sources: { title: string; url: string; site?: string }[] }[];
+  };
 
   enter: (projectId: string) => Promise<void>;
   leave: () => void;
   startWorkflow: (workflowId: string) => Promise<void>;
+  /** 重新拉取项目元数据（含 overview）—— overview.updated 事件后调用 */
+  refreshProjectMeta: () => Promise<void>;
+  /** 项目总览：单模块重试/更新 */
+  retryOverviewModule: (moduleKey: string) => Promise<void>;
+  /** 固定流程：进入下一步（游标前进） */
+  advanceStage: () => Promise<void>;
+  /** 固定流程：回到某更早阶段（游标后退） */
+  gotoStage: (target: string) => Promise<void>;
+  /** Deep research：开始某阶段（先出计划卡） */
+  startResearch: (stageId: string) => Promise<void>;
+  /** Deep research：本地更新计划卡内容（用户内联编辑） */
+  setResearchPlan: (plan: WorkstationState['research']['plan']) => void;
+  /** Deep research：确认计划 → 执行 */
+  confirmResearch: () => Promise<void>;
+  /** Deep research：让 AI 带调整意见重新规划 */
+  replanResearch: (note?: string) => Promise<void>;
+  /** Deep research：取消/关闭计划卡 */
+  cancelResearch: () => void;
   /** 团队群聊发言（可 @ 专家；无 @ 默认给总监；refs=引用的文件） */
   sendTeamMessage: (text: string, mentions?: AgentId[], refs?: MessageRefs) => Promise<void>;
   /** 私聊某专家 */
@@ -103,6 +136,8 @@ export const useWorkstationStore = create<WorkstationState>()(
     focusedAgentId: null,
     agentCards: [],
     loading: false,
+    overviewProgress: { feed: [], phase: {} },
+    research: { phase: 'idle', agentId: null, title: '', plan: null, feed: [], thinking: [] },
 
     enter: async (projectId) => {
       unsub?.();
@@ -169,6 +204,56 @@ export const useWorkstationStore = create<WorkstationState>()(
       if (pid) await client.startWorkflow(pid, workflowId);
     },
 
+    refreshProjectMeta: async () => {
+      const pid = get().projectId;
+      if (!pid) return;
+      const p = await client.getProject(pid);
+      if (p) set((s) => { s.project = p; });
+    },
+
+    retryOverviewModule: async (moduleKey) => {
+      const pid = get().projectId;
+      if (pid) await client.retryOverviewModule(pid, moduleKey);
+    },
+
+    advanceStage: async () => {
+      const pid = get().projectId;
+      if (pid) await client.advanceStage(pid);
+    },
+
+    gotoStage: async (target) => {
+      const pid = get().projectId;
+      if (pid) await client.gotoStage(pid, target);
+    },
+
+    startResearch: async (stageId) => {
+      const pid = get().projectId;
+      if (!pid) return;
+      set((s) => { s.research = { phase: 'planning', agentId: null, title: '', plan: null, feed: [], thinking: [] }; });
+      await client.startWorkflow(pid, stageId);
+    },
+
+    setResearchPlan: (plan) =>
+      set((s) => { s.research.plan = plan; }),
+
+    confirmResearch: async () => {
+      const pid = get().projectId;
+      const { plan } = get().research;
+      if (!pid || !plan) return;
+      set((s) => { s.research.phase = 'running'; s.research.feed = []; s.research.thinking = []; });
+      await client.confirmResearch(pid, plan);
+    },
+
+    replanResearch: async (note) => {
+      const pid = get().projectId;
+      if (!pid) return;
+      set((s) => { s.research.phase = 'planning'; s.research.feed = []; s.research.thinking = []; });
+      await client.replanResearch(pid, note);
+    },
+
+    cancelResearch: () =>
+      set((s) => { s.research = { phase: 'idle', agentId: null, title: '', plan: null, feed: [], thinking: [] }; }),
+
     sendTeamMessage: async (text, mentions, refs) => {
       const pid = get().projectId;
       if (pid) await client.sendTeamMessage(pid, text, mentions, refs);
@@ -208,7 +293,59 @@ export const useWorkstationStore = create<WorkstationState>()(
       }),
 
     // ============== 事件归约（后端如何驱动前端） ==============
-    handleEvent: (e) =>
+    handleEvent: (e) => {
+      // 固定流程游标变更 → 重拉项目元数据（含 currentStage）
+      if (e.type === 'stage.changed') {
+        void get().refreshProjectMeta();
+        return;
+      }
+      // 项目总览更新 → 异步重拉项目元数据（含 overview）
+      if (e.type === 'overview.updated') {
+        if (e.scope === 'all' && e.status === 'running') set((s) => { s.overviewProgress = { feed: [], phase: {} }; });
+        void get().refreshProjectMeta();
+        return;
+      }
+      // Deep research：计划就绪 → 展示计划卡
+      if (e.type === 'research.plan') {
+        set((s) => {
+          s.research.phase = 'plan';
+          s.research.agentId = e.agentId;
+          s.research.title = e.title;
+          s.research.plan = e.plan;
+          s.research.feed = [];
+          s.research.thinking = [];
+        });
+        return;
+      }
+      // Deep research：思考块（Gemini 式）实时到达
+      if (e.type === 'research.thinking') {
+        set((s) => {
+          if (s.research.phase === 'idle') return;
+          s.research.thinking.push(e.block);
+        });
+        return;
+      }
+      // Deep research：执行期实时动作（连续相同文本去重，规避 dev 重连 replay 造成的重复）
+      if (e.type === 'research.progress') {
+        set((s) => {
+          if (s.research.phase === 'idle') return;
+          const last = s.research.feed[s.research.feed.length - 1];
+          if (last && last.text === e.step.text && last.kind === e.step.kind) return;
+          s.research.feed.push({ kind: e.step.kind, text: e.step.text, at: e.step.at });
+          if (s.research.feed.length > 80) s.research.feed.splice(0, s.research.feed.length - 80);
+        });
+        return;
+      }
+      // 背景调查实时动作流
+      if (e.type === 'overview.progress') {
+        set((s) => {
+          const p = s.overviewProgress ?? { feed: [], phase: {} };
+          p.phase[e.moduleKey] = e.step.text;
+          p.feed.push({ moduleKey: e.moduleKey, kind: e.step.kind, text: e.step.text, at: e.step.at });
+          if (p.feed.length > 80) p.feed.splice(0, p.feed.length - 80);
+        });
+        return;
+      }
       set((s) => {
         const pid = s.projectId ?? '';
         switch (e.type) {
@@ -262,6 +399,14 @@ export const useWorkstationStore = create<WorkstationState>()(
             if (idx >= 0) s.reports[idx] = e.report;
             else s.reports.push(e.report);
             const report = e.report;
+            // deep research 报告完成 → 关闭计划卡/进度弹窗
+            if (
+              s.research.phase === 'running' &&
+              report.agentId === s.research.agentId &&
+              report.status === 'ready'
+            ) {
+              s.research = { phase: 'idle', agentId: null, title: '', plan: null, feed: [], thinking: [] };
+            }
             // 新版本到达 → 同 lineage 的旧版本标记为非最新（与后端一致，避免刷新前重复显示）
             if (report.lineageId && report.status === 'ready') {
               for (const other of s.reports) {
@@ -277,9 +422,11 @@ export const useWorkstationStore = create<WorkstationState>()(
             const workingIdx = s.agentCards.findIndex(
               (c) => c.agentId === report.agentId && c.status === 'working',
             );
+            // deep research 阶段已有实时计划/进度卡 → 不再建"假撰写进度"工作卡（避免重复）
+            const coveredByResearchCard = s.research.phase === 'running' && report.agentId === s.research.agentId;
             if (report.status === 'streaming' || report.status === 'draft') {
               // 报告开始 → 建一张工作卡（每个 agent 同时只有一张）
-              if (workingIdx < 0) {
+              if (workingIdx < 0 && !coveredByResearchCard) {
                 s.agentCards.push({
                   key: `working_${report.agentId}_${report.id}`,
                   agentId: report.agentId,
@@ -287,10 +434,15 @@ export const useWorkstationStore = create<WorkstationState>()(
                   startedAt: e.at,
                 });
               }
-            } else if (report.status === 'ready' && workingIdx >= 0) {
-              s.agentCards[workingIdx].key = report.id;
-              s.agentCards[workingIdx].status = 'ready';
-              s.agentCards[workingIdx].report = report;
+            } else if (report.status === 'ready') {
+              if (workingIdx >= 0) {
+                s.agentCards[workingIdx].key = report.id;
+                s.agentCards[workingIdx].status = 'ready';
+                s.agentCards[workingIdx].report = report;
+              } else if (!s.agentCards.some((c) => c.key === report.id)) {
+                // deep research 报告（无工作卡）→ 直接补一张完成卡到对话流（#3）
+                s.agentCards.push({ key: report.id, agentId: report.agentId, status: 'ready', report, startedAt: e.at });
+              }
             } else if (report.status === 'error' && workingIdx >= 0) {
               s.agentCards[workingIdx].status = 'error';
             }
@@ -316,6 +468,12 @@ export const useWorkstationStore = create<WorkstationState>()(
             if (b) b.status = 'resolved';
             break;
           }
+          case 'source.updated': {
+            const idx = s.sources.findIndex((x) => x.id === e.source.id);
+            if (idx >= 0) s.sources[idx] = e.source;
+            else s.sources.push(e.source);
+            break;
+          }
           case 'deliverable.updated': {
             const idx = s.deliverables.findIndex((d) => d.id === e.deliverable.id);
             if (idx >= 0) s.deliverables[idx] = e.deliverable;
@@ -331,7 +489,8 @@ export const useWorkstationStore = create<WorkstationState>()(
             break;
           }
         }
-      }),
+      });
+    },
   })),
 );
 

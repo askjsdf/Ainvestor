@@ -60,8 +60,14 @@ export async function parseFile(buf: Buffer, name: string): Promise<string> {
   try {
     if (n.endsWith('.pdf')) {
       const pdf = await getDocumentProxy(new Uint8Array(buf));
-      const { text } = await extractText(pdf, { mergePages: true });
-      return String(text).trim();
+      // 分页解析并保留页码标记（供 deep research 标注「BP p.N」引用）
+      const { text } = await extractText(pdf, { mergePages: false });
+      const pages = Array.isArray(text) ? text : [String(text)];
+      return pages
+        .map((t, i) => `# 第 ${i + 1} 页\n${String(t).trim()}`)
+        .filter((p) => p.replace(/^# 第 \d+ 页\s*/, '').trim())
+        .join('\n\n')
+        .trim();
     }
     if (n.endsWith('.pptx')) {
       return await parsePptx(buf);

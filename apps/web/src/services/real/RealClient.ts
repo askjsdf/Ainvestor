@@ -25,6 +25,7 @@ import type {
   ModelConfig,
   UpdateModelInput,
   MessageRefs,
+  ResearchPlanInput,
 } from '../client';
 
 const TOKEN_KEY = 'ainvestor.tokens';
@@ -254,6 +255,21 @@ export class RealClient implements AInvestorClient {
 
   async startWorkflow(projectId: string, workflowId: string) {
     await this.req(`/api/projects/${projectId}/workflows/${workflowId}`, { method: 'POST' });
+  }
+  async retryOverviewModule(projectId: string, moduleKey: string) {
+    await this.req(`/api/projects/${projectId}/overview/modules/${moduleKey}/retry`, { method: 'POST' });
+  }
+  async advanceStage(projectId: string) {
+    await this.req(`/api/projects/${projectId}/advance`, { method: 'POST' });
+  }
+  async gotoStage(projectId: string, target: string) {
+    await this.req(`/api/projects/${projectId}/stage/${target}`, { method: 'POST' });
+  }
+  async confirmResearch(projectId: string, plan: ResearchPlanInput) {
+    await this.req(`/api/projects/${projectId}/research/confirm`, { method: 'POST', body: JSON.stringify({ plan }) });
+  }
+  async replanResearch(projectId: string, note?: string) {
+    await this.req(`/api/projects/${projectId}/research/plan`, { method: 'POST', body: JSON.stringify({ note }) });
   }
   async sendTeamMessage(projectId: string, text: string, mentions?: AgentId[], refs?: MessageRefs) {
     await this.req(`/api/projects/${projectId}/team/messages`, {

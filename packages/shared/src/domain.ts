@@ -67,6 +67,105 @@ export interface Project {
   analyzedPercent: number;
   /** 当前活跃的分析运行实例 id（一个项目可有多次 Run） */
   activeRunId?: string;
+  /** 项目总览（背景调查产物，事实层） */
+  overview?: ProjectOverview;
+  /** 固定流程当前所在阶段（状态机游标，见 workflows.ts PIPELINE_STAGE_IDS）。缺省=background_check */
+  currentStage?: string;
+}
+
+// ============== 项目总览 / 背景调查（事实层） ==============
+
+/** 总览的 10 个固定模块 */
+export type OverviewModuleKey =
+  | 'positioning'
+  | 'team'
+  | 'product'
+  | 'market'
+  | 'competition'
+  | 'businessModel'
+  | 'traction'
+  | 'financials'
+  | 'funding'
+  | 'risk';
+
+/** 字段对账状态：印证/矛盾/缺口/仅BP/外部补充 */
+export type OverviewFieldStatus = 'verify' | 'conflict' | 'gap' | 'bp' | 'ext';
+
+/** BP 线（带页码/附件标记） */
+export interface OverviewBPSource {
+  value: string;
+  page?: number;
+  annex?: boolean;
+}
+/** 外部线（真实链接 或 文字说明） */
+export interface OverviewExtSource {
+  value: string;
+  url?: string;
+  label?: string;
+  note?: string;
+}
+
+/** 字段级可视化结构化数据（前端纯展示，缺则回退文字） */
+export type OverviewViz =
+  | { type: 'stepper'; steps: string[]; cur: number }
+  | { type: 'ip'; total: number; items: { label: string; v: number; hot?: boolean }[] }
+  | { type: 'donut'; hole?: string; items: { label: string; v: number }[] }
+  | { type: 'finance'; years: { y: string; rev: number; margin?: number }[] }
+  | { type: 'timeline'; events: { y: string; t: string }[] }
+  | { type: 'table'; cols: string[]; rows: string[][] }
+  | { type: 'members'; list: { name: string; role: string }[] }
+  | { type: 'tags'; items: string[] };
+
+/** 一个字段：BP 线 + 外部线 + 对账状态 + 可选可视化 */
+export interface OverviewField {
+  bp?: OverviewBPSource;
+  ext?: OverviewExtSource;
+  status: OverviewFieldStatus;
+  viz?: OverviewViz;
+}
+
+/** AI 调研过程中的一条动作（持久化，供"AI过程"查看 + 实时流） */
+export interface OverviewStep {
+  kind: 'info' | 'search' | 'synth' | 'conflict' | 'done' | 'error';
+  text: string;
+  at: string;
+}
+
+/** 一个模块块（支持单模块重跑/版本） */
+export interface OverviewModule {
+  key: OverviewModuleKey;
+  status: 'ready' | 'running' | 'error';
+  version: number;
+  updatedAt: string;
+  error?: string;
+  /** 字段 id → 值 */
+  fields: Record<string, OverviewField>;
+  /** 模块级"外部行业背景"（品类/行业/可比情报，非逐字段核验）。text 内含 [n] 引用标记 */
+  background?: { text: string };
+  /** 参考来源（编号引用体系）：正文 ext/background 里的 [n] 指向此表 n */
+  references?: { n: number; title: string; url: string; site?: string }[];
+  /** AI 调研动作日志（提取/搜索/对账/矛盾/完成），供调试 */
+  trace?: OverviewStep[];
+}
+
+/** Bootstrap 抽出的搜索锚点 */
+export interface OverviewAnchors {
+  companyName: string;
+  founders: string[];
+  products: string[];
+  /** 产品品类/赛道细分（搜索主力锚点，如"安保巡逻机器人"） */
+  category: string;
+  sector: string;
+  knownCompetitors: string[];
+}
+
+export interface ProjectOverview {
+  status: 'idle' | 'running' | 'partial' | 'ready' | 'error';
+  anchors?: OverviewAnchors;
+  /** 档案完整度 0-100（代码算） */
+  completeness: number;
+  updatedAt: string;
+  modules: Partial<Record<OverviewModuleKey, OverviewModule>>;
 }
 
 // ============== 资料（左栏 Sources） ==============
@@ -196,8 +295,21 @@ export interface Report {
   status: 'draft' | 'streaming' | 'ready' | 'error';
   /** 所属会话：null/团队=团队产出；private=某私聊私有产出 */
   conversationId?: string;
+  /** Deep research 引用来源（正文 [n] 指向此表）。由研究引擎产出 */
+  references?: { n: number; title: string; url: string; site?: string }[];
+  /** Deep research 内部依据（被引用的 BP 页码 + 摘要），供「内部资料」tab 展示 */
+  internalRefs?: { page: number; excerpt: string }[];
+  /** Deep research 思考过程（Gemini 式叙事块），留存供回看 */
+  trace?: ResearchThinkingBlock[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** Deep research 的一个「思考块」：标题 + 叙事 + 本块查阅的来源（Gemini 式） */
+export interface ResearchThinkingBlock {
+  title: string;
+  text: string;
+  sources: { title: string; url: string; site?: string }[];
 }
 
 /** Document 是 Report 的统一别名（产出物：report/memo/deck） */

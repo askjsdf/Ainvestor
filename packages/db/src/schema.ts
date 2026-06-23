@@ -21,6 +21,7 @@ import type {
   RiskLevel,
   RunStatus,
   RunNodeStatus,
+  ProjectOverview,
 } from '@ainvestor/shared';
 
 export const organizations = pgTable('organizations', {
@@ -66,6 +67,10 @@ export const projects = pgTable(
     description: text('description').notNull().default(''),
     /** AI 生成的项目档案卡（关键事实摘要，常驻注入各 agent） */
     factCard: text('fact_card'),
+    /** 项目总览（背景调查产物，按模块分块） */
+    overview: jsonb('overview').$type<ProjectOverview>(),
+    /** 固定流程状态机游标（见 shared PIPELINE_STAGE_IDS）；NULL 视为 background_check */
+    currentStage: text('current_stage'),
     ownerUserId: text('owner_user_id'),
     ownerName: text('owner_name').notNull().default(''),
     radar: jsonb('radar').$type<RadarPoint[]>().notNull().default([]),
@@ -135,6 +140,12 @@ export const reports = pgTable(
     totalScore: real('total_score'),
     conclusion: text('conclusion'),
     conversationId: text('conversation_id'),
+    /** Deep research 引用来源（正文 [n] 指向） */
+    references: jsonb('references').$type<{ n: number; title: string; url: string; site?: string }[] | null>(),
+    /** Deep research 内部依据（BP 页码+摘要） */
+    internalRefs: jsonb('internal_refs').$type<{ page: number; excerpt: string }[] | null>(),
+    /** Deep research 思考过程（Gemini 式叙事块） */
+    trace: jsonb('trace').$type<unknown[] | null>(),
     lineageId: text('lineage_id'),
     version: integer('version').notNull().default(1),
     isLatest: boolean('is_latest').notNull().default(true),

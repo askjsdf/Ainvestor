@@ -1,26 +1,31 @@
 import {
   FileText,
   Presentation,
-  Sparkles,
   Loader2,
   PanelRightClose,
   Download,
   Eye,
   Check,
+  Play,
+  ArrowRight,
+  RotateCcw,
+  Lock,
 } from 'lucide-react';
-import { WORKFLOWS, type Deliverable, type Report } from '@ainvestor/shared';
+import {
+  PIPELINE_STAGE_IDS,
+  PIPELINE_STAGE_MAP,
+  stageIndex,
+  nextStageId,
+  stageTitle,
+  isDeepResearchStage,
+  type Deliverable,
+  type Report,
+} from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { client } from '@/services';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 
-const PRIMARY_WORKFLOW_IDS = [
-  'preliminary_screening',
-  'due_diligence',
-  'investment_analysis',
-  'devils_advocate',
-  'ic_decision',
-  'gen_memo',
-];
+type StageStatus = 'done' | 'running' | 'ready' | 'idle' | 'locked';
 
 interface Props {
   onOpenReport: (report: Report) => void;
@@ -28,126 +33,202 @@ interface Props {
 }
 
 export function StudioPanel({ onOpenReport, onCollapse }: Props) {
+  const project = useWorkstationStore((s) => s.project);
   const run = useWorkstationStore((s) => s.run);
   const reports = useWorkstationStore((s) => s.reports);
   const deliverables = useWorkstationStore((s) => s.deliverables);
   const startWorkflow = useWorkstationStore((s) => s.startWorkflow);
+  const startResearch = useWorkstationStore((s) => s.startResearch);
+  const advanceStage = useWorkstationStore((s) => s.advanceStage);
+  const gotoStage = useWorkstationStore((s) => s.gotoStage);
+
+  // 深度研究阶段走「计划卡」流程，其余阶段直接跑
+  const runStage = (id: string) => {
+    if (isDeepResearchStage(id)) void startResearch(id);
+    else void startWorkflow(id);
+  };
   const projectId = useWorkstationStore((s) => s.projectId);
   const [expOpen, setExpOpen] = useState(false);
+  const [tab, setTab] = useState<'flow' | 'outputs'>('flow');
 
-  const { completed, running, currentWorkflowId } = useMemo(() => {
-    const completed = new Set<string>();
-    const running = new Set<string>();
-    let currentWorkflowId: string | null = null;
-    for (const n of run?.nodes ?? []) {
-      if (n.status === 'completed') completed.add(n.workflowId);
-      if (n.status === 'running') {
-        running.add(n.workflowId);
-        currentWorkflowId = n.workflowId;
-      }
-    }
-    if (!currentWorkflowId) {
-      currentWorkflowId = [...PRIMARY_WORKFLOW_IDS].reverse().find((id) => completed.has(id)) ?? 'investment_analysis';
-    }
-    return { completed, running, currentWorkflowId };
-  }, [run]);
+  const currentStage = project?.currentStage ?? 'background_check';
+  const curIdx = stageIndex(currentStage);
+  const overviewStatus = project?.overview?.status;
+  // 当前阶段是否在跑：背景调查看 overview.status；其余看 run.status（同一时刻只跑一个阶段）
+  const busy = currentStage === 'background_check' ? overviewStatus === 'running' : run?.status === 'running';
 
-  const primaryWorkflows = WORKFLOWS.filter((w) => PRIMARY_WORKFLOW_IDS.includes(w.id));
-  const runningWorkflow = primaryWorkflows.find((w) => running.has(w.id));
-  const nextWorkflow = runningWorkflow ?? primaryWorkflows.find((w) => !completed.has(w.id));
-  const continueLabel = runningWorkflow
-    ? `正在进行：${runningWorkflow.title}`
-    : nextWorkflow
-      ? `继续流程：${nextWorkflow.title}`
-      : '流程已完成';
+  const stageHasArtifact = (id: string): boolean => {
+    if (id === 'background_check') return overviewStatus === 'ready' || overviewStatus === 'partial';
+    const def = PIPELINE_STAGE_MAP[id];
+    if (!def?.agentId) return false;
+    const kind = def.kind ?? 'report';
+    return reports.some(
+      (r) => r.agentId === def.agentId && (r.kind ?? 'report') === kind && r.status === 'ready' && (r.isLatest ?? true),
+    );
+  };
+
+  const stageStatus = (idx: number, id: string): StageStatus => {
+    if (idx < curIdx) return 'done';
+    if (idx > curIdx) return 'locked';
+    if (busy) return 'running';
+    return stageHasArtifact(id) ? 'ready' : 'idle';
+  };
+
+  const curStatus = stageStatus(curIdx, currentStage);
+  const next = nextStageId(currentStage);
+  const curTitle = stageTitle(currentStage);
+
+  // 底部主行动按钮（随当前阶段子态变化）
+  const primary: { label: string; icon: typeof Play; onClick?: () => void; disabled: boolean; spin?: boolean } =
+    curStatus === 'running'
+      ? { label: `${curTitle}进行中…`, icon: Loader2, disabled: true, spin: true }
+      : curStatus === 'idle'
+        ? { label: `开始${curTitle}`, icon: Play, disabled: false, onClick: () => runStage(currentStage) }
+        : next // ready 且有下一步
+          ? { label: `进入下一步：${stageTitle(next)}`, icon: ArrowRight, disabled: false, onClick: () => void advanceStage() }
+          : { label: '全流程已完成', icon: Check, disabled: true };
+
+  const onRowClick = (id: string, st: StageStatus) => {
+    if (st === 'locked' || st === 'running') return;
+    if (st === 'done') {
+      if (confirm(`回到「${stageTitle(id)}」阶段？其后的步骤将重新锁定（已产出的内容会保留）。`)) void gotoStage(id);
+      return;
+    }
+    // 当前阶段：idle=开始；ready=重做（二次确认）
+    if (st === 'idle') runStage(id);
+    else if (st === 'ready' && confirm(`重做「${stageTitle(id)}」阶段？将基于最新资料重新生成。`)) runStage(id);
+  };
+
+  const outputCount =
+    reports.filter((r) => r.status === 'ready' && (r.isLatest ?? true)).length + deliverables.length;
 
   return (
     <div className="ios26-sidebar flex h-full w-full flex-col rounded-[14px]">
-      {/* 固定流程 */}
-      <div className="border-b border-black/5 px-4 py-3 dark:border-white/12">
-        <div className="mb-2.5 flex items-center justify-between gap-2">
-          <h3 className="text-[17px] font-black leading-6 text-[var(--ios26-text)]">固定流程</h3>
-          {onCollapse && (
-            <button
-              type="button"
-              onClick={onCollapse}
-              title="收起右侧栏"
-              aria-label="收起右侧栏"
-              className="ios26-icon-button rounded-[11px] p-1.5"
-            >
-              <PanelRightClose size={14} />
-            </button>
-          )}
+      {/* Tab 头：固定流程 / 产出物 */}
+      <div className="flex items-center gap-2 border-b border-black/5 px-3 py-2.5 dark:border-white/12">
+        <div className="ios26-segment flex flex-1 gap-0.5 rounded-[11px] p-0.5">
+          <button
+            onClick={() => setTab('flow')}
+            className={`flex-1 rounded-[9px] px-2 py-1.5 text-[12px] font-bold transition-all ${
+              tab === 'flow' ? 'ios26-segment-active' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
+            }`}
+          >
+            固定流程
+          </button>
+          <button
+            onClick={() => setTab('outputs')}
+            className={`flex-1 rounded-[9px] px-2 py-1.5 text-[12px] font-bold transition-all ${
+              tab === 'outputs' ? 'ios26-segment-active' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
+            }`}
+          >
+            产出物{outputCount > 0 ? ` (${outputCount})` : ''}
+          </button>
         </div>
+        {onCollapse && (
+          <button
+            type="button"
+            onClick={onCollapse}
+            title="收起右侧栏"
+            aria-label="收起右侧栏"
+            className="ios26-icon-button rounded-[11px] p-1.5"
+          >
+            <PanelRightClose size={14} />
+          </button>
+        )}
+      </div>
+
+      {/* 固定流程 Tab */}
+      {tab === 'flow' && (
+      <>
+      <div className="flex-1 overflow-y-auto custom-scrollbar px-3 py-3">
         <div className="space-y-0">
-          {primaryWorkflows.map((w, index) => {
-            const isDone = completed.has(w.id);
-            const isRunning = running.has(w.id);
-            const isActive = currentWorkflowId === w.id;
+          {PIPELINE_STAGE_IDS.map((id, index) => {
+            const sTitle = stageTitle(id);
+            const st = stageStatus(index, id);
+            const isActive = index === curIdx;
             const stepNumber = String(index + 1).padStart(2, '0');
+            const title =
+              st === 'done'
+                ? `${sTitle}（已完成，点击可回到此阶段）`
+                : st === 'locked'
+                  ? `${sTitle}（完成当前阶段后解锁）`
+                  : st === 'ready'
+                    ? `${sTitle}（点击可重做本阶段）`
+                    : sTitle;
             return (
               <button
-                key={w.id}
-                onClick={() => {
-                  if (isRunning) return;
-                  // 已完成步骤需二次确认才重跑，避免误点覆盖产出
-                  if (isDone && !confirm(`「${w.title}」已完成，确定要重新运行吗？`)) return;
-                  startWorkflow(w.id);
-                }}
+                key={id}
+                onClick={() => onRowClick(id, st)}
                 aria-current={isActive ? 'step' : undefined}
-                title={isDone ? `${w.title}（已完成，点击可重跑）` : w.desc}
-                disabled={isRunning}
+                title={title}
+                disabled={st === 'locked' || st === 'running'}
                 className={`group relative grid w-full grid-cols-[40px_1fr] gap-2.5 px-2.5 py-2.5 text-left transition-all ${
                   isActive
                     ? 'bg-black/[0.04] dark:bg-white/10'
-                    : isDone
-                      ? 'bg-white/40 dark:bg-white/8'
-                      : 'bg-white/20 dark:bg-white/6 hover:bg-black/[0.03] dark:hover:bg-white/10'
-                } disabled:cursor-not-allowed disabled:opacity-70`}
+                    : st === 'done'
+                      ? 'bg-white/40 dark:bg-white/8 hover:bg-black/[0.03] dark:hover:bg-white/10'
+                      : 'bg-white/20 dark:bg-white/6'
+                } ${st === 'locked' ? 'opacity-45' : ''} disabled:cursor-not-allowed`}
               >
-                {index < primaryWorkflows.length - 1 && (
+                {index < PIPELINE_STAGE_IDS.length - 1 && (
                   <span className="absolute left-[30px] top-11 h-[calc(100%-8px)] w-px bg-black/12 dark:bg-white/22" />
                 )}
                 <div
                   className={`relative z-10 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border text-[10px] font-black tabular-nums ${
                     isActive
                       ? 'border-black bg-black text-white shadow-[0_8px_18px_rgba(0,0,0,.22)] dark:border-white dark:bg-white dark:text-black'
-                      : isDone
+                      : st === 'done'
                         ? 'border-black/20 bg-neutral-900 text-white dark:border-white/30 dark:bg-white/18 dark:text-white'
                         : 'border-black/10 bg-white/65 text-neutral-500 dark:border-white/16 dark:bg-white/10 dark:text-neutral-300'
                   }`}
                 >
-                  {isRunning ? (
+                  {st === 'running' ? (
                     <Loader2 size={13} className="animate-spin" />
-                  ) : isDone ? (
+                  ) : st === 'done' ? (
                     <Check size={14} strokeWidth={3} />
+                  ) : st === 'locked' ? (
+                    <Lock size={11} />
                   ) : (
                     stepNumber
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] font-bold leading-tight text-[var(--ios26-text)]">{w.title}</span>
-                  <p className="mt-0.5 truncate text-[10px] leading-4 text-neutral-500 dark:text-neutral-300/90">{w.desc}</p>
+                  <span className="block truncate text-[12px] font-bold leading-tight text-[var(--ios26-text)]">{sTitle}</span>
+                  <p className="mt-0.5 truncate text-[10px] leading-4 text-neutral-500 dark:text-neutral-300/90">
+                    {st === 'running' ? '深度调研中…' : st === 'done' ? '已完成' : isActive && st === 'ready' ? '已出稿 · 可改或进入下一步' : isActive && st === 'idle' ? '待开始' : st === 'locked' ? '待解锁' : ''}
+                  </p>
                 </div>
+                {isActive && st === 'ready' && (
+                  <RotateCcw
+                    size={13}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 opacity-0 transition-opacity group-hover:opacity-100"
+                  />
+                )}
               </button>
             );
           })}
         </div>
-
-        <button
-          onClick={() => {
-            if (!nextWorkflow || runningWorkflow) return;
-            startWorkflow(nextWorkflow.id);
-          }}
-          disabled={!nextWorkflow || !!runningWorkflow}
-          className="ios26-primary mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-[13px] text-[12px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {runningWorkflow ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-          <span className="truncate">{continueLabel}</span>
-        </button>
       </div>
 
-      {/* 产出物 */}
+      {/* 主行动按钮：固定流程底部常驻 */}
+      <div className="border-t border-black/5 px-3 py-2.5 dark:border-white/12">
+        <button
+          onClick={() => {
+            if (primary.disabled) return;
+            primary.onClick?.();
+          }}
+          disabled={primary.disabled}
+          className="ios26-primary flex h-9 w-full items-center justify-center gap-1.5 rounded-[13px] text-[12px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <primary.icon size={14} className={primary.spin ? 'animate-spin' : ''} />
+          <span className="truncate">{primary.label}</span>
+        </button>
+      </div>
+      </>
+      )}
+
+      {/* 产出物 Tab */}
+      {tab === 'outputs' && (
       <div className="flex-1 overflow-y-auto custom-scrollbar px-4 py-3">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-[17px] font-black leading-6 text-[var(--ios26-text)]">产出物</h3>
@@ -186,11 +267,12 @@ export function StudioPanel({ onOpenReport, onCollapse }: Props) {
             <div className="ios26-card-subtle rounded-[14px] border-dashed py-8 text-center text-xs text-neutral-400">
               暂无产出
               <br />
-              点击上方流程或与投资总监对话开始
+              点击「固定流程」开始，或与投资总监对话
             </div>
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

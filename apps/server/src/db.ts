@@ -21,8 +21,21 @@ export { db, pg, schema };
 export async function bootstrapDb(): Promise<void> {
   await initSchema(pg);
   await migrateConversations();
+  await reconcileInterrupted();
   await seedInviteCodes();
   await ensureAdmin();
+}
+
+/**
+ * 启动对账：进程重启会丢失内存态（解析/工作流在途任务）。把卡在中间态的记录收尾，
+ * 避免重启（含升级部署）后资料永远"解析中"、运行永远"running"。幂等。
+ */
+async function reconcileInterrupted(): Promise<void> {
+  await pg.exec(`
+    UPDATE sources SET parse_status = 'failed' WHERE parse_status = 'pending';
+    UPDATE runs SET status = 'error' WHERE status = 'running';
+    UPDATE run_nodes SET status = 'error' WHERE status IN ('running', 'pending');
+  `);
 }
 
 /** 从种子文件幂等导入邀请码（一行一个；# 开头为注释）。已存在的码不动（保留 used 状态）。 */
@@ -93,6 +106,28 @@ async function migrateConversations(): Promise<void> {
       WHERE conversation_id IS NULL;
   `);
 
+  // 固定流程游标回填：为存量项目按「已产出的最远阶段」初始化 current_stage（仅 NULL 行，幂等）。
+  // 新项目由创建接口写入 background_check，不受影响。尽调已拆为 5 个节点。
+  await pg.exec(`
+    UPDATE projects p SET current_stage = (
+      CASE
+        WHEN EXISTS(SELECT 1 FROM reports r WHERE r.project_id=p.id AND r.kind='memo' AND r.status='ready') THEN 'gen_memo'
+        WHEN EXISTS(SELECT 1 FROM reports r WHERE r.project_id=p.id AND r.agent_id='investment_manager' AND r.status='ready') THEN 'ic_decision'
+        WHEN EXISTS(SELECT 1 FROM reports r WHERE r.project_id=p.id AND r.agent_id='devils_advocate' AND r.status='ready') THEN 'devils_advocate'
+        WHEN EXISTS(SELECT 1 FROM reports r WHERE r.project_id=p.id AND r.agent_id='investment_analyst' AND r.status='ready') THEN 'investment_analysis'
+        WHEN EXISTS(SELECT 1 FROM reports r WHERE r.project_id=p.id AND r.agent_id='financial_analyst' AND r.status='ready') THEN 'dd_financial'
+        WHEN EXISTS(SELECT 1 FROM reports r WHERE r.project_id=p.id AND r.agent_id='legal_expert' AND r.status='ready') THEN 'dd_legal'
+        WHEN EXISTS(SELECT 1 FROM reports r WHERE r.project_id=p.id AND r.agent_id='market_researcher' AND r.status='ready') THEN 'dd_market'
+        WHEN EXISTS(SELECT 1 FROM reports r WHERE r.project_id=p.id AND r.agent_id='business_analyst' AND r.status='ready') THEN 'dd_business'
+        WHEN EXISTS(SELECT 1 FROM reports r WHERE r.project_id=p.id AND r.agent_id='tech_savvy_master' AND r.status='ready') THEN 'dd_tech'
+        WHEN EXISTS(SELECT 1 FROM reports r WHERE r.project_id=p.id AND r.agent_id='preliminary_screening' AND r.status='ready') THEN 'preliminary_screening'
+        ELSE 'background_check'
+      END)
+    WHERE current_stage IS NULL;
+    -- 旧游标 due_diligence（已拆分）→ 映射到技术尽调
+    UPDATE projects SET current_stage='dd_tech' WHERE current_stage='due_diligence';
+  `);
+
   // 文档版本归组：把历史 reports 按 (project, agent, kind) 归为同一 lineage，按时间排版本号，最新一版 is_latest
   await pg.exec(`
     WITH ranked AS (
@@ -127,6 +162,8 @@ export function toProjectDTO(r: ProjectRow): Project {
     aiConfidence: r.aiConfidence,
     description: r.description,
     factCard: r.factCard ?? undefined,
+    overview: r.overview ?? undefined,
+    currentStage: r.currentStage ?? 'background_check',
     owner: r.ownerName,
     updatedAt: relativeTime(r.updatedAt),
     radar: r.radar,
@@ -184,6 +221,9 @@ export function toReportDTO(r: typeof schema.reports.$inferSelect): Report {
     totalScore: r.totalScore ?? undefined,
     conclusion: r.conclusion ?? undefined,
     conversationId: r.conversationId ?? undefined,
+    references: r.references ?? undefined,
+    internalRefs: r.internalRefs ?? undefined,
+    trace: (r.trace as Report['trace']) ?? undefined,
     status: r.status as Report['status'],
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),

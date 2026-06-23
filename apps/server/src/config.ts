@@ -20,6 +20,23 @@ export const config = {
   /** 管理员账号（用于堵默认口令后门）：生产环境需显式设 ADMIN_PASSWORD 才会创建/重置管理员 */
   adminEmail: process.env.ADMIN_EMAIL || 'admin@ainvestor.ai',
   adminPassword: process.env.ADMIN_PASSWORD || '',
+  // 视觉模型（图片型文件解析：图片版 PDF / 图片 / Figma 导出的 PPT）。GLM-4V（OpenAI 兼容）。
+  vision: {
+    apiKey: process.env.GLM_API_KEY ?? '',
+    baseURL: process.env.GLM_BASE_URL ?? 'https://open.bigmodel.cn/api/paas/v4',
+    model: process.env.GLM_VISION_MODEL ?? 'glm-4v-flash',
+    maxPages: Number(process.env.VISION_MAX_PAGES ?? 40), // 单文件最多转写页数
+    concurrency: Number(process.env.VISION_CONCURRENCY ?? 4), // 并发转写页数
+    /** 文字层每页有效字数低于此值 → 判定该页为图片型、走视觉 */
+    minCharsPerPage: Number(process.env.VISION_MIN_CHARS ?? 20),
+  },
+  // 外部搜索（项目总览/背景调查用；v1 博查 Bocha）。无 apiKey 时优雅降级为空结果。
+  search: {
+    provider: process.env.SEARCH_PROVIDER ?? 'bocha',
+    apiKey: process.env.BOCHA_API_KEY ?? '',
+    baseURL: process.env.BOCHA_BASE_URL ?? 'https://api.bochaai.com',
+    maxPerModule: Number(process.env.SEARCH_MAX_PER_MODULE ?? 4),
+  },
   // LLM（B3 起用；现在留空 → 走 MockRunner）
   llm: {
     provider: process.env.LLM_PROVIDER ?? 'mock',

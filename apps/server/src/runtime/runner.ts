@@ -24,7 +24,7 @@ import {
   type RunNode,
   type AgentRuntimeStatus,
 } from '@ainvestor/shared';
-import { runAgentReport, runAgentMeetingTurn, synthesizeMemo, buildDeck, type AgentReportCtx, type ProduceCtx } from '@ainvestor/agents';
+import { runAgentMeetingTurn, synthesizeMemo, buildDeck, type AgentReportCtx, type ProduceCtx } from '@ainvestor/agents';
 import { eventHub } from '../events/hub';
 import { loadSourcesText, factCardOf } from './context';
 import { db, schema } from '../db';
@@ -122,7 +122,7 @@ function norm100(score?: number | null): number | null {
   return Math.min(100, Math.max(0, Math.round(score)));
 }
 
-async function refreshProject(projectId: string) {
+export async function refreshProject(projectId: string) {
   const [proj] = await db.select().from(schema.projects).where(eq(schema.projects.id, projectId)).limit(1);
   if (!proj) return;
   const reps = (await db.select().from(schema.reports).where(eq(schema.reports.projectId, projectId)))
@@ -229,8 +229,6 @@ async function runAgentStep(
   model: LanguageModelV1 | null,
   opts: RunnerOpts,
 ) {
-  const ctx = await resolveInputs(step, projectId);
-
   const runOne = async (agentId: AgentId) => {
     await emitStatus(projectId, agentId, 'scanning', '分析材料中…', 15);
     if (!model) {
@@ -239,18 +237,14 @@ async function runAgentStep(
       return;
     }
     try {
-      const report = await runAgentReport(
-        { agentId, projectId, runId, ...ctx, focus: step.focus, emit: (e) => eventHub.emit(e) },
-        model,
-        opts.maxTokens,
-      );
+      // 统一走 deep research 引擎（自动规划，无计划卡；refreshProject 在引擎内）
+      const { runResearchReportAuto } = await import('./research');
+      const report = await runResearchReportAuto(projectId, model, agentId, { overrides: { focus: step.focus }, runId });
       await emitChat(projectId, agentId, report.conclusion ?? `${AGENTS[agentId].roleCh}分析完成。`);
-      // 每个 Agent 完成后刷新项目数据，确保雷达图和评分及时更新
-      await refreshProject(projectId);
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error(`[runner] agent ${agentId} failed:`, err);
-      await emitStatus(projectId, agentId, 'error', 'LLM 调用失败', 0);
+      await emitStatus(projectId, agentId, 'error', '分析失败', 0);
     }
   };
 

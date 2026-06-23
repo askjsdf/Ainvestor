@@ -6,13 +6,16 @@ import { ChatView } from './ChatView';
 import { DocView } from './DocView';
 import { AgentInspector } from './AgentInspector';
 import { ChatComposer } from './ChatComposer';
+import { OverviewView } from './OverviewView';
+
+export type AnalysisMode = 'overview' | 'office' | 'chat';
 
 interface Props {
   openReport: Report | null;
   onCloseReport: () => void;
   onOpenReport: (r: Report) => void;
-  mode: 'office' | 'chat';
-  onModeChange: (mode: 'office' | 'chat') => void;
+  mode: AnalysisMode;
+  onModeChange: (mode: AnalysisMode) => void;
 }
 
 export function AnalysisStage({ openReport, onCloseReport, onOpenReport, mode, onModeChange }: Props) {
@@ -31,17 +34,19 @@ export function AnalysisStage({ openReport, onCloseReport, onOpenReport, mode, o
       <div className="relative flex-1 overflow-hidden">
         {openReport ? (
           <DocView report={openReport} onBack={onCloseReport} />
+        ) : mode === 'overview' ? (
+          <OverviewView />
         ) : mode === 'office' ? (
           <OfficeView onOpenConversation={() => onModeChange('chat')} />
         ) : (
           <ChatView onOpenReport={onOpenReport} />
         )}
         {/* 专家私聊侧滑面板（独立上下文） */}
-        {!openReport && focusedAgentId && <AgentInspector agentId={focusedAgentId} />}
+        {!openReport && focusedAgentId && mode !== 'overview' && <AgentInspector agentId={focusedAgentId} />}
       </div>
 
-      {/* 命令栏（常驻） */}
-      {!openReport && (
+      {/* 命令栏（总览页不显示，避免与总览操作冲突） */}
+      {!openReport && mode !== 'overview' && (
         <div className="px-4 py-3">
           <ChatComposer
             enableMentions

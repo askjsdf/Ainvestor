@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { requireAuth } from '../auth';
-import { runWorkflow, handleTeamMessage, handlePrivateMessage, intervene } from '../runtime/orchestrator';
-import type { AgentId } from '@ainvestor/shared';
+import { runWorkflow, handleTeamMessage, handlePrivateMessage, intervene, retryOverviewModule, advanceProjectStage, gotoProjectStage, confirmResearch, replanResearch } from '../runtime/orchestrator';
+import type { AgentId, OverviewModuleKey } from '@ainvestor/shared';
 
 const refsSchema = z.object({ sources: z.array(z.string()).optional(), reports: z.array(z.string()).optional() }).optional();
 
@@ -26,6 +26,65 @@ app.post('/projects/:id/workflows/:wid', async (c) => {
   const pid = c.req.param('id');
   if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
   void runWorkflow(pid, c.req.param('wid'));
+  return c.json({ accepted: true }, 202);
+});
+
+// Deep research：计划卡「开始研究」——按确认的计划执行（plan 由前端回传）
+const confirmSchema = z.object({
+  plan: z.object({
+    title: z.string().optional(),
+    steps: z.array(z.object({ id: z.number().optional(), dimension: z.string().optional(), question: z.string().min(1), why: z.string().optional() })).min(1),
+    sources: z.array(z.string()).optional(),
+  }),
+});
+app.post('/projects/:id/research/confirm', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const body = confirmSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  const steps = body.data.plan.steps.map((s, i) => ({ id: s.id ?? i + 1, dimension: s.dimension, question: s.question, why: s.why }));
+  const plan = { title: body.data.plan.title ?? '', steps, sources: body.data.plan.sources ?? ['BP 资料', 'web 搜索'] };
+  void confirmResearch(pid, plan);
+  return c.json({ accepted: true }, 202);
+});
+
+// Deep research：计划卡「重新规划」——带用户调整意见重出计划
+const replanSchema = z.object({ note: z.string().optional() });
+app.post('/projects/:id/research/plan', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const body = replanSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  void replanResearch(pid, body.data.note);
+  return c.json({ accepted: true }, 202);
+});
+
+// 固定流程：进入下一步（游标前进；需当前阶段已有产物）
+app.post('/projects/:id/advance', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  void advanceProjectStage(pid);
+  return c.json({ accepted: true }, 202);
+});
+
+// 固定流程：回到某更早阶段（游标后退，后续阶段重新锁定）
+app.post('/projects/:id/stage/:target', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  void gotoProjectStage(pid, c.req.param('target'));
+  return c.json({ accepted: true }, 202);
+});
+
+// 项目总览：单模块重试/更新（异步，立即 202）
+app.post('/projects/:id/overview/modules/:key/retry', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  void retryOverviewModule(pid, c.req.param('key') as OverviewModuleKey);
   return c.json({ accepted: true }, 202);
 });
 

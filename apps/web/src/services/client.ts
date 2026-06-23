@@ -47,6 +47,13 @@ export interface MessageRefs {
   reports?: string[];
 }
 
+/** Deep research 计划（计划卡确认时回传后端） */
+export interface ResearchPlanInput {
+  title?: string;
+  steps: { id?: number; dimension?: string; question: string; why?: string }[];
+  sources?: string[];
+}
+
 export interface ModelConfig {
   provider: string;
   model: string;
@@ -108,8 +115,18 @@ export interface AInvestorClient {
   listChat(projectId: string): Promise<ChatMessage[]>;
 
   // ---- 发起分析 ----
-  /** 点右侧固定流程按钮 */
+  /** 点右侧固定流程按钮（含「背景调查」workflowId='background_check'） */
   startWorkflow(projectId: string, workflowId: string): Promise<void>;
+  /** 项目总览：单模块重试/更新 */
+  retryOverviewModule(projectId: string, moduleKey: string): Promise<void>;
+  /** 固定流程：进入下一步（游标前进，需当前阶段已有产物） */
+  advanceStage(projectId: string): Promise<void>;
+  /** 固定流程：回到某更早阶段（游标后退，后续阶段重新锁定） */
+  gotoStage(projectId: string, target: string): Promise<void>;
+  /** Deep research：计划卡「开始研究」——按确认的计划执行（专家/上下文由服务端 pending 提供） */
+  confirmResearch(projectId: string, plan: ResearchPlanInput): Promise<void>;
+  /** Deep research：计划卡「重新规划」——带用户调整意见重出计划 */
+  replanResearch(projectId: string, note?: string): Promise<void>;
   /** 团队群聊发言：无 @ 默认给总监；@ 专家则该专家在群里直接答（mentions=被 @ 的专家） */
   sendTeamMessage(projectId: string, text: string, mentions?: AgentId[], refs?: MessageRefs): Promise<void>;
   /** 私聊某专家（独立上下文、多轮记忆） */

@@ -14,6 +14,10 @@ import type {
   Deliverable,
   RunNode,
   ChatMessage,
+  ProjectOverview,
+  OverviewModuleKey,
+  OverviewStep,
+  Source,
 } from './domain';
 import type { AgentId } from './agents';
 
@@ -136,6 +140,70 @@ export interface ErrorEvent {
   at: string;
 }
 
+/** 项目总览更新（背景调查完成 / 单模块重跑或更新后）→ 前端刷新 */
+export interface OverviewUpdatedEvent {
+  type: 'overview.updated';
+  projectId: string;
+  /** 'all'=整体；或某个模块 key */
+  scope: 'all' | OverviewModuleKey;
+  status: ProjectOverview['status'];
+  at: string;
+}
+
+/** 背景调查实时动作（驱动进度条/动作流/每卡状态）。moduleKey='anchors' 表示锚点阶段。 */
+export interface OverviewProgressEvent {
+  type: 'overview.progress';
+  projectId: string;
+  moduleKey: OverviewModuleKey | 'anchors';
+  step: OverviewStep;
+  at: string;
+}
+
+/** 资料解析状态更新（异步解析：上传后后台解析完成/失败）→ 前端刷新该资料状态 */
+export interface SourceUpdatedEvent {
+  type: 'source.updated';
+  projectId: string;
+  source: Source;
+  at: string;
+}
+
+/** 固定流程游标变更（用户「进入下一步」/「回到此阶段」后）→ 前端刷新项目元数据 */
+export interface StageChangedEvent {
+  type: 'stage.changed';
+  projectId: string;
+  currentStage: string;
+  at: string;
+}
+
+/** Deep research：研究计划就绪 → 推计划卡给用户确认/修改 */
+export interface ResearchPlanEvent {
+  type: 'research.plan';
+  projectId: string;
+  agentId: AgentId;
+  title: string;
+  /** 研究计划（计划卡数据）：步骤 + 来源范围 */
+  plan: { title: string; steps: { id: number; question: string; why?: string }[]; sources: string[] };
+  at: string;
+}
+
+/** Deep research：执行期实时动作（驱动进度流，复用 overview.progress 风格） */
+export interface ResearchProgressEvent {
+  type: 'research.progress';
+  projectId: string;
+  agentId: AgentId;
+  step: OverviewStep;
+  at: string;
+}
+
+/** Deep research：一个思考块就绪（Gemini 式：标题+叙事+来源胶囊） */
+export interface ResearchThinkingEvent {
+  type: 'research.thinking';
+  projectId: string;
+  agentId: AgentId;
+  block: import('./domain').ResearchThinkingBlock;
+  at: string;
+}
+
 /** 所有下行事件的联合类型 */
 export type AgentEvent =
   | RunStartedEvent
@@ -150,6 +218,13 @@ export type AgentEvent =
   | BlockerResolvedEvent
   | DeliverableUpdatedEvent
   | RunCompletedEvent
+  | OverviewUpdatedEvent
+  | OverviewProgressEvent
+  | SourceUpdatedEvent
+  | StageChangedEvent
+  | ResearchPlanEvent
+  | ResearchProgressEvent
+  | ResearchThinkingEvent
   | ErrorEvent;
 
 export type AgentEventType = AgentEvent['type'];

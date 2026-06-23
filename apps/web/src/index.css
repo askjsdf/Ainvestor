@@ -47,6 +47,12 @@
   --ios26-office-edge-fade: radial-gradient(circle at 50% 50%, transparent 58%, var(--ios26-bg-soft) 86%, var(--ios26-bg) 100%);
   --ios26-menu-bg: #ffffff;
   --ios26-menu-shadow: 0 12px 30px rgba(0, 0, 0, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.76);
+  /* 项目总览状态语义色（印证/矛盾/缺口/仅BP/外部补充） */
+  --ov-verify: #0f9d58; --ov-verify-bg: #e9f7ef;
+  --ov-conflict: #e5484d; --ov-conflict-bg: #fdecec;
+  --ov-gap: #b9790a; --ov-gap-bg: #fdf4e3;
+  --ov-bp: #64748b; --ov-bp-bg: rgba(100, 116, 139, 0.12);
+  --ov-ext: #2563eb; --ov-ext-bg: #eef4ff;
 }
 
 html.theme-dark {
@@ -87,6 +93,12 @@ html.theme-dark {
   --ios26-office-edge-fade: radial-gradient(circle at 50% 50%, transparent 58%, var(--ios26-bg-soft) 86%, var(--ios26-bg) 100%);
   --ios26-menu-bg: #1c1c1f;
   --ios26-menu-shadow: 0 16px 38px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  /* 暗色：提亮以保证可读 */
+  --ov-verify: #34d399; --ov-verify-bg: rgba(52, 211, 153, 0.14);
+  --ov-conflict: #f87171; --ov-conflict-bg: rgba(248, 113, 113, 0.15);
+  --ov-gap: #fbbf24; --ov-gap-bg: rgba(251, 191, 36, 0.14);
+  --ov-bp: #a5a6aa; --ov-bp-bg: rgba(255, 255, 255, 0.08);
+  --ov-ext: #60a5fa; --ov-ext-bg: rgba(96, 165, 250, 0.15);
 }
 
 html,

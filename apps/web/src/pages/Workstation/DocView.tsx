@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ArrowLeft, Loader2, Download, History } from 'lucide-react';
-import { AGENTS, type Report } from '@ainvestor/shared';
+import { ArrowLeft, Loader2, Download, History, Link2, FileText, Sparkles } from 'lucide-react';
+import { AGENTS, type Report, type ResearchThinkingBlock } from '@ainvestor/shared';
 import { RadarChart } from '@/components/RadarChart';
+import { SourceChip, ThinkingBlocks } from '@/components/ResearchThinking';
 import { agentAvatar } from '@/lib/avatar';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { client } from '@/services';
@@ -11,6 +12,119 @@ import { client } from '@/services';
 interface Props {
   report: Report;
   onBack: () => void;
+}
+
+type Ref = { n: number; title: string; url: string; site?: string };
+type InternalRef = { page: number; excerpt: string };
+
+/** BP 内部引用小胶囊（hover 看摘要） */
+function BpChip({ page, excerpt }: { page?: number; excerpt?: string }) {
+  return (
+    <span
+      title={excerpt || 'BP / 上传资料'}
+      className="ios26-chip inline-flex items-center gap-1 rounded-[9px] px-2 py-1 text-[11px]"
+    >
+      <FileText size={12} className="flex-shrink-0 text-neutral-400" />
+      <span className="font-medium text-[var(--ios26-text)]">BP{page ? ` p.${page}` : ''}</span>
+    </span>
+  );
+}
+
+/**
+ * 正文渲染：按段落渲染，把每段的引用记号（外部 [n] / 内部〔BP p.N〕）从行内剥离，
+ * 改为段末一排小胶囊（ChatGPT/Gemini 风格），不再每句话后面一堆括号。〔推断〕等保留。
+ */
+function CitedBody({ markdown, references, internalRefs }: { markdown: string; references?: Ref[]; internalRefs?: InternalRef[] }) {
+  const refByN = new Map((references ?? []).map((r) => [r.n, r]));
+  const bpByPage = new Map((internalRefs ?? []).map((r) => [r.page, r]));
+  const blocks = markdown.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+  return (
+    <>
+      {blocks.map((block, bi) => {
+        const extNums = [...new Set([...block.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])))].filter((n) => refByN.has(n));
+        const bpPages = [...new Set([...block.matchAll(/〔\s*BP\s*p\.?\s*(\d+)\s*〕/g)].map((m) => Number(m[1])))];
+        const hasBareBp = bpPages.length === 0 && /〔\s*BP[^〕]*〕/.test(block);
+        const text = block
+          .replace(/\[\d+\]/g, '')
+          .replace(/〔\s*BP[^〕]*〕/g, '')
+          .replace(/[ \t]{2,}/g, ' ')
+          .replace(/\s+([，。；、：！？）])/g, '$1')
+          .trim();
+        const hasCaps = extNums.length > 0 || bpPages.length > 0 || hasBareBp;
+        return (
+          <div key={bi}>
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+            {hasCaps && (
+              <div className="not-prose mb-3 -mt-1.5 flex flex-wrap gap-1.5">
+                {bpPages.map((p) => <BpChip key={`p${p}`} page={p} excerpt={bpByPage.get(p)?.excerpt} />)}
+                {hasBareBp && <BpChip key="bp" />}
+                {extNums.map((n) => <SourceChip key={`e${n}`} src={refByN.get(n)!} />)}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/** 报告底部「参考来源」：外部搜索 / 内部资料 两个 tab */
+function ReferenceTabs({ references, internalRefs }: { references?: Ref[]; internalRefs?: InternalRef[] }) {
+  const ext = references ?? [];
+  const int = internalRefs ?? [];
+  const [tab, setTab] = useState<'ext' | 'int'>(ext.length ? 'ext' : 'int');
+  if (!ext.length && !int.length) return null;
+  return (
+    <div className="not-prose mt-5 border-t border-dashed border-black/15 pt-3 dark:border-white/15">
+      <div className="mb-2.5 flex items-center gap-2">
+        <Link2 size={13} className="text-neutral-400" />
+        <span className="text-[12px] font-bold text-neutral-500 dark:text-neutral-300">参考来源</span>
+        <div className="ios26-segment ml-1 flex gap-0.5 rounded-[9px] p-0.5">
+          {ext.length > 0 && (
+            <button onClick={() => setTab('ext')} className={`rounded-[7px] px-2 py-0.5 text-[11px] font-bold ${tab === 'ext' ? 'ios26-segment-active' : 'text-neutral-500'}`}>外部搜索 {ext.length}</button>
+          )}
+          {int.length > 0 && (
+            <button onClick={() => setTab('int')} className={`rounded-[7px] px-2 py-0.5 text-[11px] font-bold ${tab === 'int' ? 'ios26-segment-active' : 'text-neutral-500'}`}>内部资料 {int.length}</button>
+          )}
+        </div>
+      </div>
+      {tab === 'ext' && (
+        <ol className="space-y-1.5">
+          {ext.map((r) => (
+            <li key={r.n} className="flex items-start gap-1.5 text-[12px] leading-relaxed">
+              <span className="text-neutral-400">[{r.n}]</span>
+              <a href={r.url} target="_blank" rel="noopener" className="text-blue-600 hover:underline dark:text-blue-400">{r.title.slice(0, 70)}</a>
+              {r.site && <span className="text-neutral-400">· {r.site}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+      {tab === 'int' && (
+        <ol className="space-y-2">
+          {int.map((r) => (
+            <li key={r.page} className="text-[12px] leading-relaxed">
+              <span className="inline-flex items-center gap-1 font-bold text-[var(--ios26-text)]"><FileText size={12} className="text-neutral-400" /> BP 第 {r.page} 页</span>
+              <p className="mt-0.5 text-neutral-500 dark:text-neutral-400">{r.excerpt}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/** 报告底部「思考过程」（可折叠，Gemini 式叙事块） */
+function ThinkingTrace({ trace }: { trace?: ResearchThinkingBlock[] }) {
+  const [open, setOpen] = useState(false);
+  if (!trace?.length) return null;
+  return (
+    <div className="not-prose mt-5 border-t border-dashed border-black/15 pt-3 dark:border-white/15">
+      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-1.5 text-[12px] font-bold text-neutral-500 dark:text-neutral-300">
+        <Sparkles size={13} /> 思考过程（{trace.length} 步）{open ? '▾' : '▸'}
+      </button>
+      {open && <div className="mt-3">{<ThinkingBlocks blocks={trace} />}</div>}
+    </div>
+  );
 }
 
 export function DocView({ report: initial, onBack }: Props) {
@@ -169,7 +283,7 @@ export function DocView({ report: initial, onBack }: Props) {
             cleanMarkdown = cleanMarkdown.replace(/```json[\s\S]*?```\s*/g, '');
             // 过滤没有 json 标记的代码块（可能是格式问题）
             cleanMarkdown = cleanMarkdown.replace(/```[\s\S]*?"type":\s*["']chart["'][\s\S]*?```\s*/g, '');
-            
+
             if (streaming) {
               return (
                 <div className="space-y-2">
@@ -189,7 +303,9 @@ export function DocView({ report: initial, onBack }: Props) {
             } else {
               return (
                 <article className="prose prose-sm prose-slate dark:prose-invert max-w-none prose-headings:font-bold prose-h1:text-lg prose-h2:text-base prose-h3:text-sm prose-table:text-xs prose-th:bg-slate-50 dark:prose-th:bg-white/10 prose-td:border prose-th:border prose-td:border-slate-200 prose-th:border-slate-200 dark:prose-td:border-white/15 dark:prose-th:border-white/15 prose-td:px-2 prose-th:px-2 prose-td:py-1 prose-th:py-1">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{cleanMarkdown}</ReactMarkdown>
+                  <CitedBody markdown={cleanMarkdown} references={report.references} internalRefs={report.internalRefs} />
+                  <ReferenceTabs references={report.references} internalRefs={report.internalRefs} />
+                  <ThinkingTrace trace={report.trace} />
                 </article>
               );
             }

@@ -39,7 +39,7 @@ export interface AgentReportCtx {
   emit: (e: AgentEvent) => void | Promise<void>;
 }
 
-const SCORES_JSON_INSTRUCTION = `
+export const SCORES_JSON_INSTRUCTION = `
 【重要】请在报告最上方（在所有正文内容之前）先显示一个可视化雷达图，使用以下格式：
 \`\`\`json
 {
@@ -96,7 +96,7 @@ ${SCORES_JSON_INSTRUCTION}`;
 }
 
 /** 从模型输出中提取 [SCORES]...[/SCORES] 结构化评分，返回清洁 markdown 和评分数据 */
-function extractScores(fullText: string): {
+export function extractScores(fullText: string): {
   markdown: string;
   scores?: Report['scores'];
   radar?: RadarPoint[];

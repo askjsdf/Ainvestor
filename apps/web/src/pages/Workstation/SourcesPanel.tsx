@@ -11,6 +11,9 @@ import {
   Sparkles,
   UserRound,
   Download,
+  Loader2,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 import { client } from '@/services';
 
@@ -31,6 +34,29 @@ const KIND_ICON: Record<SourceKind, { icon: typeof FileText; color: string; bg: 
   report: { icon: Sparkles, color: 'text-black', bg: 'bg-neutral-100 dark:bg-white/10' },
 };
 
+/** 解析状态徽标：解析中(转圈) / 已解析 / 未能解析 / 不支持 */
+function ParseBadge({ status }: { status?: Source['parseStatus'] }) {
+  if (!status || status === 'pending') {
+    return (
+      <span className="ml-0.5 inline-flex items-center gap-0.5 text-amber-500">
+        <Loader2 size={10} className="animate-spin" /> 解析中
+      </span>
+    );
+  }
+  if (status === 'parsed') {
+    return (
+      <span className="ml-0.5 inline-flex items-center gap-0.5 text-emerald-500">
+        <CheckCircle2 size={10} /> 已解析
+      </span>
+    );
+  }
+  return (
+    <span className="ml-0.5 inline-flex items-center gap-0.5 text-red-400">
+      <AlertTriangle size={10} /> {status === 'unsupported' ? '格式不支持' : '未能解析'}
+    </span>
+  );
+}
+
 function SourceRow({ source, onPreview }: { source: Source; onPreview: (s: Source) => void }) {
   const meta = KIND_ICON[source.kind];
   const Icon = meta.icon;
@@ -45,9 +71,10 @@ function SourceRow({ source, onPreview }: { source: Source; onPreview: (s: Sourc
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs font-bold text-[var(--ios26-text)]">{source.name}</p>
-        <p className="text-[10px] font-medium text-[var(--ios26-muted)]">
+        <p className="flex items-center gap-1 text-[10px] font-medium text-[var(--ios26-muted)]">
           {source.generatedByAgentId ? 'AI 产出 · ' : ''}
           {source.size} · {source.uploadedAt}
+          <ParseBadge status={source.parseStatus} />
         </p>
       </div>
       <button

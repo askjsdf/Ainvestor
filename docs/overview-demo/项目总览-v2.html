@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>项目总览 v2 · 统一字段结构</title>
+<style>
+  :root{
+    --bg:#f4f5f7;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e5e8ee;
+    --bp:#2563eb;--bp-bg:#eef4ff;--ext:#0f9d58;--ext-bg:#e9f7ef;
+    --red:#e5484d;--red-bg:#fdecec;--amber:#c2820a;--amber-bg:#fdf4e3;--slate:#eef1f5;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Segoe UI,sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased;}
+  .wrap{max-width:1120px;margin:0 auto;padding:24px 20px 80px;}
+  /* switcher */
+  .switch{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap;}
+  .switch button{border:1px solid var(--line);background:#fff;border-radius:11px;padding:9px 16px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;transition:.15s;}
+  .switch button.active{background:var(--ink);color:#fff;border-color:var(--ink);}
+  .switch .note{margin-left:auto;align-self:center;font-size:11.5px;color:var(--muted);}
+  /* hero */
+  .hero{background:linear-gradient(135deg,#0b2447,#16345f);color:#fff;border-radius:16px;padding:22px 26px;}
+  .hero .tagline{font-size:12px;letter-spacing:.08em;opacity:.65;}
+  .hero h1{margin:5px 0 0;font-size:23px;font-weight:800;}
+  .hero .oneliner{font-size:15px;opacity:.95;margin-top:7px;max-width:820px;}
+  .tags{margin-top:12px;display:flex;flex-wrap:wrap;gap:7px;}
+  .tag{background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.18);padding:3px 10px;border-radius:8px;font-size:11.5px;font-weight:600;}
+  .meterrow{margin-top:14px;display:flex;gap:22px;flex-wrap:wrap;align-items:center;}
+  .meter{display:flex;align-items:center;gap:9px;min-width:240px;flex:1;}
+  .meter .bar{flex:1;height:7px;background:rgba(255,255,255,.16);border-radius:5px;overflow:hidden;}
+  .meter .fill{height:100%;border-radius:5px;background:linear-gradient(90deg,#e5484d,#f0a500,#0f9d58);}
+  .meter .pct{font-size:12.5px;font-weight:700;}
+  .trust{font-size:12.5px;opacity:.9;flex:2;min-width:280px;}
+  .trust b{color:#ffd27a;}
+  /* computed summary */
+  .summary{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0 6px;}
+  @media(max-width:720px){.summary{grid-template-columns:1fr;}}
+  .sumcard{border-radius:13px;padding:13px 15px;border:1px solid var(--line);background:#fff;}
+  .sumcard h3{margin:0 0 8px;font-size:13px;font-weight:800;display:flex;align-items:center;gap:6px;}
+  .sumcard.c h3{color:var(--red);}.sumcard.g h3{color:var(--amber);}
+  .sumcard ul{margin:0;padding-left:2px;list-style:none;}
+  .sumcard li{font-size:12.5px;margin:5px 0;padding-left:16px;position:relative;}
+  .sumcard li:before{content:"›";position:absolute;left:2px;color:var(--muted);}
+  .sumcard li b{font-weight:700;}
+  .legend{display:flex;flex-wrap:wrap;gap:13px;margin:14px 2px;font-size:11.5px;color:var(--muted);}
+  .legend span{display:inline-flex;align-items:center;gap:5px;}
+  .chip{font-size:10px;font-weight:800;padding:1px 7px;border-radius:5px;}
+  .chip.verify{background:var(--ext-bg);color:var(--ext);}
+  .chip.conflict{background:var(--red-bg);color:var(--red);}
+  .chip.gap{background:var(--amber-bg);color:var(--amber);}
+  .chip.bp{background:var(--slate);color:var(--muted);}
+  .chip.ext{background:var(--bp-bg);color:var(--bp);}
+  /* field rows */
+  .field{background:#fff;border:1px solid var(--line);border-radius:13px;margin-bottom:11px;overflow:hidden;}
+  .field.s-conflict{border-color:#f3c0c2;}
+  .field.s-gap{border-left:4px solid var(--amber);}
+  .fhead{display:flex;align-items:center;gap:9px;padding:10px 15px;background:#fafbfc;border-bottom:1px solid var(--line);}
+  .fhead .ic{font-size:15px;}
+  .fhead .lbl{font-size:13.5px;font-weight:800;}
+  .fhead .st{margin-left:auto;}
+  .cols{display:grid;grid-template-columns:1fr 1fr;}
+  @media(max-width:720px){.cols{grid-template-columns:1fr;}}
+  .col{padding:11px 15px;font-size:13px;}
+  .col.bp{border-right:1px solid var(--line);}
+  @media(max-width:720px){.col.bp{border-right:none;border-bottom:1px solid var(--line);}}
+  .col .src{font-size:10.5px;font-weight:800;letter-spacing:.03em;margin-bottom:5px;display:inline-flex;align-items:center;gap:5px;}
+  .col.bp .src{color:var(--bp);}
+  .col.ext .src{color:var(--ext);}
+  .col .empty{color:#b6bdc8;font-style:italic;}
+  .col ul{margin:4px 0 0;padding-left:16px;}
+  .col li{margin:2px 0;}
+  .flag{color:var(--red);font-weight:700;}
+  .foot{margin-top:30px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="switch" id="switch"></div>
+
+  <div id="page"></div>
+
+  <div class="foot" id="foot"></div>
+</div>
+
+<script>
+/* ============================================================
+   统一字段结构（v2）—— 任何 BP 进来都填进同一套槽位。
+   每个字段两条线：bp（BP内补） / ext（外部搜索补）。
+   status: verify(印证) | conflict(矛盾) | gap(缺口) | bp(仅BP·待核) | ext(外部补充)
+   矛盾清单 / 资料缺口 由字段 status 自动汇总，不手写。
+   ============================================================ */
+const MODULES = [
+  ['定位','🎯'],['团队','👥'],['产品与技术','🛠️'],['市场','📈'],['竞争','🥊'],
+  ['商业模式','💰'],['牵引/进展','📊'],['财务','🧾'],['融资诉求','🤝'],['风险','🚩']
+];
+
+const DATA = {
+  baitong:{
+    name:'北京百通科信机械设备有限公司',
+    oneliner:'面向新能源汽车专业的职业教育"产教融合"整体方案商：实训设备+虚拟仿真软件，承办技能大赛、共建产业学院、职教出海。',
+    tags:['新能源汽车职教装备','toG·toB','成立2014（约10年）','高新+专精特新','本轮融资：未披露'],
+    completeness:45,
+    trust:'画像：<b>多处注水与口径混淆</b>——专利、市场口径、竞争格局均被夸大；最缺财务实绩与融资条款。',
+    fields:{
+      '定位':{status:'verify',bp:'新能源汽车职教全链条：设备+大赛+产业学院+出海',ext:'官网在营、China SAE 2023师培协办、地址与BP一致 → 公司真实存在'},
+      '团队':{status:'conflict',bp:'成立2014；员工100+；研发带头人邸玉峰（称"北京市新能源智能网联大师工作室"）；<span class="flag">股权未披露</span>',ext:'官网称技术人员266；<span class="flag">"邸玉峰大师工作室"未检索到任何佐证</span>'},
+      '产品与技术':{status:'conflict',bp:'实训台架/虚拟仿真/产业学院/诊断仪；规模化销售；<span class="flag">知识产权合计425件</span>',ext:'<span class="flag">发明专利仅2件</span>，其余为软著136/外观51/会员证41/称号16 → 硬壁垒被夸大'},
+      '市场':{status:'conflict',bp:'职教投入年增15%；人才缺口103万；"千亿后市场"',ext:'职教<u>总</u>市场约万亿（报告大厅）；<span class="flag">但"新能源汽车职教装备"细分盘子远小，BP用了大市场口径</span>'},
+      '竞争':{status:'conflict',bp:'对手为"区域性供应商/单一赛道平台"，自称<b>唯一</b>全链条服务商',ext:'<span class="flag">亚龙智能/文鸿/唯众/中德诺浩等成熟玩家</span>；政府公开竞标（衡东项目由湖南兆科中标263万）→ 非独家'},
+      '商业模式':{status:'bp',bp:'大赛60% / 专业建设28% / 产品12%；成本设备生产60%；<span class="flag">客单·毛利·回款未披露</span>',ext:'toG/toB为主，大赛收入=政策与赛事关系驱动，可持续性待核'},
+      '牵引/进展':{status:'bp',bp:'吉利累计培养3500人次；广汽/威睿/公安部交科所；院校案例多；24年国际化1000万',ext:'吉利合作等行业可见；<span class="flag">未检索到公开中标记录佐证营收规模</span>'},
+      '财务':{status:'gap',bp:'仅预测：2025营收0.78亿(净17%)→2027 1.10亿；<span class="flag">无任何历史财务</span>',ext:''},
+      '融资诉求':{status:'gap',bp:'<span class="flag">全无：金额/估值/出让比例/用途均未提及</span>（"商业企划书"却无融资诉求）',ext:''},
+      '风险':{status:'ext',bp:'政策风险/竞争风险/国际化风险（各一句）',ext:'补：收入高度政策依赖；设备生产占成本60%=重资产低毛利；toG回款账期长'},
+    }
+  },
+
+  zhonglian:{
+    name:'中链融信（北京）科技有限公司',
+    oneliner:'基于区块链的数字版权全生命周期服务平台（确权/发行/流通/交易），自称"数字版权行业的有赞+闲鱼+交易所"。',
+    tags:['区块链·数字版权','平台+交易抽佣','成立2020','本轮2000万/出让20%','中财区块链研究院孵化'],
+    completeness:70,
+    trust:'画像：<b>团队/融资透明，但核心模式踩监管红线</b>——版权资产二级交易抽佣正处2022数字藏品金融化强监管区，而BP完全回避了这一最大风险。',
+    fields:{
+      '定位':{status:'verify',bp:'区块链数字版权全流程平台；以人民币计价；3种合作模式',ext:'中财区块链研究院孵化属实；版版通(banquan520)平台真实；入选2022国家区块链创新应用试点'},
+      '团队':{status:'verify',bp:'CEO张元林（中财区块链研究院执行院长，前方正阿帕比COO）；李亚军/黄嘉粤CTO/韩一飞；<b>股权结构清晰（张元林一致行动51.2%）</b>',ext:'公司与中财区块链研究院关联属实；团队透明度高（加分），个人履历未逐条核'},
+      '产品与技术':{status:'bp',bp:'联盟链+确权上链+发行/交易系统；支持NFT；跨链',ext:'平台已上线；<span class="flag">联盟链为通用技术，壁垒更多在牌照/渠道而非技术本身</span>'},
+      '市场':{status:'verify',bp:'网络版权产业2020年11847亿(+23.6%)；版权资产化"万亿新市场"',ext:'国家版权局口径一致（网络版权~1.18万亿）✓；<span class="flag">但"版权资产化交易"是推测市场、非现存</span>'},
+      '竞争':{status:'gap',bp:'<span class="flag">未提及任何竞品</span>',ext:'补：蚂蚁鲸探/腾讯至信链/京东智臻链/中版链等已布局确权侧，交易侧受政策限制'},
+      '商业模式':{status:'conflict',bp:'登记费/发行费(成交2%)/二手交易3-10%/资产交易手续费0.3-2%/系统开发',ext:'<span class="flag">核心增长靠"资产交易手续费"=二级交易/集合竞价，正是监管红线</span>'},
+      '牵引/进展':{status:'conflict',bp:'北京/贵州版权登记中心签约；版版通2021/10上线首发；运营预测2021→23：102→3830→15600万',ext:'版权登记合作可见；<span class="flag">收入预测大头(交易手续费)依赖二级交易，2022起强监管，达成存疑</span>'},
+      '财务':{status:'bp',bp:'运营预测：收入102/3830/15600万（万元）；<span class="flag">无利润/现金流</span>',ext:'无独立佐证；处数字藏品退潮期，实际达成不确定'},
+      '融资诉求':{status:'verify',bp:'<b>2000万 / 出让20%（隐含投后1亿）/ 用途明细（交易所500·技术500·市场500·人才300·运营200）/ 期望机构画像</b>',ext:'诉求完整透明（加分）；实缴/估值可经工商核'},
+      '风险':{status:'ext',bp:'<span class="flag">BP未列任何风险</span>',ext:'<span class="flag">重大：2022三协会发文遏制NFT/数藏金融化证券化；数藏退潮、平台关停；二级交易合规红线；收入高度依赖交易所渠道</span>'},
+    }
+  },
+
+  dongjian:{
+    name:'北京动鉴智创科技发展有限公司',
+    oneliner:'非侵入式脑机接口"认知增强"技术与服务商，聚焦军警/应急/高危高压职业：脑器交互认知增强仪 + 认知域智控平台。',
+    tags:['非侵入式脑机接口','toG军警+toB+toC','Pre-A·工程样机阶段','院士团队'],
+    completeness:60,
+    trust:'画像：<b>团队与竞品数据经核实诚实可信（难得）</b>，但身位落后头部对手极大、早期无营收、本轮条款未明。',
+    fields:{
+      '定位':{status:'verify',bp:'非侵入BCI认知增强，聚焦军警/高危高压人群',ext:'赛道真实风口；2024七部门《脑机接口产业创新发展指导意见》属实'},
+      '团队':{status:'verify',bp:'首席专家尧德中（电子科大二级教授、AIMBE院士、主持科技创新2030无创脑机9460万）；刘永立/刘铁军等',ext:'<b>尧德中身份核实✓</b>（电子科大教授、长江学者/杰青、神经信息教育部重点实验室主任、四川脑科学院院长）→ 真顶配，强印证'},
+      '产品与技术':{status:'verify',bp:'EEG+PPG/HRV+骨传导三合一；边缘AI解码；闭环干预；<b>工程样机完成</b>，部队/JS所试点中；国产化60%',ext:'技术路径与电子科大REST等成果一致；<span class="flag">仍处样机/试点，未量产</span>（早期，诚实）'},
+      '市场':{status:'verify',bp:'中国BCI 2024 32亿→2026 46亿→2030 112.5亿（CAGR~24%，标注来源）',ext:'与公开BCI市场数据一致✓；<b>口径诚实、引用规范（加分）</b>'},
+      '竞争':{status:'verify',bp:'<b>竞品表诚实</b>：Neurable(美·A轮6500万美元)/Earable/强脑科技(中·20亿人民币·IPO前)',ext:'<b>强脑科技数据核实✓</b>（2026完成20亿融资、投后>13亿美元、FDA/CE、拟港股IPO、杭州六小龙）；<span class="flag">但反衬动鉴Pre-A/样机身位落后极大</span>'},
+      '商业模式':{status:'bp',bp:'toG军警6000-10000元/toB民航电网矿山4000-7000/toC 3000-6000；军民双线',ext:'军警toG单价高但采购周期长、壁垒高；<span class="flag">消费级BCI规模付费尚未被验证</span>'},
+      '牵引/进展':{status:'bp',bp:'工程样机完成；某TZ旅/JS训练所试点（HRV提升20%+）；前庭情感系统已销售',ext:'进展真实但<span class="flag">订单/营收规模未披露，量级小</span>'},
+      '财务':{status:'gap',bp:'预测2026收入1000万(净-200)→2028 4000万(净200)；毛利50%；<span class="flag">无历史</span>',ext:'早期硬件公司，预测不确定性高（早期可理解）'},
+      '融资诉求':{status:'gap',bp:'标题为Pre-A，但<span class="flag">正文未见明确本轮金额/估值/出让比例</span>',ext:''},
+      '风险':{status:'ext',bp:'<span class="flag">仅写现有方案痛点，未单列自身风险</span>',ext:'补：对手强脑已量产+13亿美元估值，身位落后；军警toG依赖关系+周期长；消费级有效性/付费未验证；BCI监管与伦理'},
+    }
+  },
+};
+
+const ST = {
+  verify:['印证','verify'], conflict:['矛盾','conflict'], gap:['缺口','gap'],
+  bp:['仅BP·待核','bp'], ext:['外部补充','ext']
+};
+
+function render(key){
+  const d = DATA[key];
+  // 切换按钮态
+  document.querySelectorAll('#switch button').forEach(b=>b.classList.toggle('active', b.dataset.k===key));
+
+  // 自动汇总：矛盾 / 缺口
+  const conflicts=[], gaps=[];
+  MODULES.forEach(([m])=>{
+    const f=d.fields[m]; if(!f) return;
+    if(f.status==='conflict') conflicts.push(m);
+    if(f.status==='gap') gaps.push(m);
+  });
+
+  const fieldHTML = MODULES.map(([m,ic])=>{
+    const f=d.fields[m]||{status:'gap',bp:'',ext:''};
+    const [stxt,scls]=ST[f.status];
+    const cell=(v)=> v&&v.trim() ? v : '<span class="empty">未披露</span>';
+    return `<div class="field s-${f.status}">
+      <div class="fhead"><span class="ic">${ic}</span><span class="lbl">${m}</span>
+        <span class="st"><span class="chip ${scls}">${stxt}</span></span></div>
+      <div class="cols">
+        <div class="col bp"><span class="src">📄 BP 线</span><div>${cell(f.bp)}</div></div>
+        <div class="col ext"><span class="src">🌐 外部线</span><div>${cell(f.ext)}</div></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('page').innerHTML = `
+    <div class="hero">
+      <div class="tagline">项目总览 v2 · 统一字段结构</div>
+      <h1>${d.name}</h1>
+      <div class="oneliner">${d.oneliner}</div>
+      <div class="tags">${d.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div>
+      <div class="meterrow">
+        <div class="meter"><span style="font-size:12px;opacity:.7">档案完整度</span>
+          <div class="bar"><div class="fill" style="width:${d.completeness}%"></div></div>
+          <span class="pct">${d.completeness}%</span></div>
+        <div class="trust">${d.trust}</div>
+      </div>
+    </div>
+
+    <div class="summary">
+      <div class="sumcard c"><h3>⚠️ 矛盾清单（${conflicts.length}）<span style="font-weight:500;color:var(--muted);font-size:11px">· 两条线对不上，自动浮现</span></h3>
+        <ul>${conflicts.length?conflicts.map(m=>`<li><b>${m}</b>：${stripTags(d.fields[m].ext)||'BP 与外部口径不一致'}</li>`).join(''):'<li style="color:var(--muted)">无明显矛盾</li>'}</ul></div>
+      <div class="sumcard g"><h3>🕳️ 资料缺口（${gaps.length}）<span style="font-weight:500;color:var(--muted);font-size:11px">· 两条线皆空</span></h3>
+        <ul>${gaps.length?gaps.map(m=>`<li><b>${m}</b>：BP 与外部均无，需向创始人索取</li>`).join(''):'<li style="color:var(--muted)">无</li>'}</ul></div>
+    </div>
+
+    <div class="legend">
+      <span>来源：</span>
+      <span><span class="chip verify">印证</span> 两线一致</span>
+      <span><span class="chip conflict">矛盾</span> 两线打架</span>
+      <span><span class="chip gap">缺口</span> 两线皆空</span>
+      <span><span class="chip bp">仅BP·待核</span></span>
+      <span><span class="chip ext">外部补充</span> BP没说</span>
+    </div>
+
+    ${fieldHTML}
+  `;
+}
+
+function stripTags(s){ if(!s)return''; const t=s.replace(/<[^>]+>/g,'').trim(); return t.length>72?t.slice(0,72)+'…':t; }
+
+// build switcher
+const order=[['baitong','百通科信'],['zhonglian','中链融信'],['dongjian','动鉴智创']];
+document.getElementById('switch').innerHTML =
+  order.map(([k,n])=>`<button data-k="${k}">${n}</button>`).join('') +
+  '<span class="note">▲ 同一套渲染代码 / 同一套字段，切换三家公司</span>';
+document.querySelectorAll('#switch button').forEach(b=>b.onclick=()=>render(b.dataset.k));
+document.getElementById('foot').innerHTML =
+  '项目总览方法论 Demo v2 · 统一字段结构（10 模块 × BP线/外部线双填，矛盾与缺口自动汇总）· 含 AI 推断，仅供产品讨论。<br>外部来源：各公司官网、中国汽车工程学会、国家版权局、最高检/中伦/锦天城（数藏监管）、电子科大神经信息实验室、36氪/新浪财经（强脑科技）等。';
+
+render('baitong');
+</script>
+</body>
+</html>

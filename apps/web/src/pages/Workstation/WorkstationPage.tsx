@@ -5,6 +5,7 @@ import {
   Circle,
   Building2,
   MessagesSquare,
+  LayoutDashboard,
   MoreVertical,
   Loader2,
   Moon,
@@ -32,6 +33,7 @@ export function WorkstationPage() {
   const project = useWorkstationStore((s) => s.project);
   const loading = useWorkstationStore((s) => s.loading);
   const run = useWorkstationStore((s) => s.run);
+  const researchPhase = useWorkstationStore((s) => s.research.phase);
   const theme = useUiStore((s) => s.theme);
   const toggleTheme = useUiStore((s) => s.toggleTheme);
   const [openReport, setOpenReport] = useState<Report | null>(null);
@@ -39,7 +41,7 @@ export function WorkstationPage() {
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [leftWidth, setLeftWidth] = useState(256);
   const [rightWidth, setRightWidth] = useState(288);
-  const [analysisMode, setAnalysisMode] = useState<'office' | 'chat'>('chat');
+  const [analysisMode, setAnalysisMode] = useState<'overview' | 'office' | 'chat'>('overview');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const deleteProject = useProjectsStore((s) => s.delete);
@@ -49,6 +51,11 @@ export function WorkstationPage() {
     if (projectId) void enter(projectId);
     return () => leave();
   }, [projectId, enter, leave]);
+
+  // 深度研究启动 → 切到聊天视图，让用户在对话框里看到计划卡/调研过程
+  useEffect(() => {
+    if (researchPhase !== 'idle') setAnalysisMode('chat');
+  }, [researchPhase]);
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -137,6 +144,17 @@ export function WorkstationPage() {
         {!openReport && (
           <div className="flex flex-1 justify-center px-4">
             <div className="ios26-segment flex gap-0.5 rounded-[13px] p-0.5">
+              <button
+                onClick={() => setAnalysisMode('overview')}
+                className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition-all ${
+                  analysisMode === 'overview'
+                    ? 'ios26-segment-active'
+                    : 'text-neutral-500 hover:text-neutral-900'
+                }`}
+              >
+                <LayoutDashboard size={14} />
+                总览
+              </button>
               <button
                 onClick={() => setAnalysisMode('office')}
                 className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition-all ${

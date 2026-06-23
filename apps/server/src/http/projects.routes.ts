@@ -5,12 +5,23 @@ import { db, schema, toProjectDTO, toSourceDTO } from '../db';
 import { requireAuth } from '../auth';
 import { uid } from '../lib';
 import { storage } from '../storage';
-import { parseFile, guessKind, humanSize } from '../storage/parser';
+import { guessKind, humanSize } from '../storage/parser';
+import { ingestSource } from '../storage/vision';
 import { refreshFactCard } from '../runtime/orchestrator';
+import { eventHub } from '../events/hub';
 import { config } from '../config';
 
 const app = new Hono();
 app.use('*', requireAuth);
+
+/** 后台解析上传文件（图片型走 GLM-4V）：完成后更新状态 + 广播 + 重建档案卡 */
+async function parseSourceAsync(id: string, projectId: string, buf: Buffer, name: string): Promise<void> {
+  const { text, status } = await ingestSource(buf, name);
+  await db.update(schema.sources).set({ parseStatus: status, parsedText: text || null }).where(eq(schema.sources.id, id));
+  const [s] = await db.select().from(schema.sources).where(eq(schema.sources.id, id)).limit(1);
+  if (s) await eventHub.emit({ type: 'source.updated', projectId, source: toSourceDTO(s), at: new Date().toISOString() });
+  if (text) void refreshFactCard(projectId);
+}
 
 /** 校验项目归属当前机构，返回 row 或 null */
 async function getOwnedProject(id: string, orgId: string) {
@@ -52,6 +63,7 @@ app.post('/projects', async (c) => {
     industry: body.data.industry,
     financingRound: body.data.financingRound,
     description: body.data.description,
+    currentStage: 'background_check',
     ownerUserId: sub,
     ownerName: u?.name ?? '我',
     radar: [
@@ -136,14 +148,12 @@ app.post('/projects/:id/sources', async (c) => {
     const kind = guessKind(name);
     const key = `sources/${pid}/${id}`;
     await storage.put(key, buf);
-    const text = await parseFile(buf, name);
-    // 可解析格式但抽不到文本 → 标记 failed，供前端提示"未能解析"
-    const parseable = /\.(pdf|pptx|docx|doc|xlsx|xls|csv|txt|md)$/i.test(name);
-    const parseStatus = text ? 'parsed' : parseable ? 'failed' : 'unsupported';
+    // 异步解析：先以 pending 入库立即返回，后台跑（图片型走 GLM-4V 较慢）
     await db.insert(schema.sources).values({
       id, projectId: pid, name, kind, size: humanSize(buf.length),
-      storageKey: key, parseStatus, parsedText: text || null,
+      storageKey: key, parseStatus: 'pending', parsedText: null,
     });
+    void parseSourceAsync(id, pid, buf, name);
   } else {
     // 兼容：仅元数据（Mock 平价）
     const body = uploadSchema.safeParse(await c.req.json().catch(() => ({})));
@@ -154,8 +164,7 @@ app.post('/projects/:id/sources', async (c) => {
     .set({ sourceCount: (await db.select().from(schema.sources).where(eq(schema.sources.projectId, pid))).length })
     .where(eq(schema.projects.id, pid));
   const [s] = await db.select().from(schema.sources).where(eq(schema.sources.id, id)).limit(1);
-  // 资料入库后异步重建"项目档案卡"（不阻塞上传响应）
-  void refreshFactCard(pid);
+  // 文本型 / Mock：解析在 parseSourceAsync 里完成并重建档案卡；此处仅返回当前快照
   return c.json(toSourceDTO(s));
 });
 
