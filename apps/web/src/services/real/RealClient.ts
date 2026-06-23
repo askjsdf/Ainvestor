@@ -40,7 +40,12 @@ export class RealClient implements AInvestorClient {
 
   constructor(base: string) {
     this.base = base.replace(/\/$/, '');
-    this.wsBase = this.base.replace(/^http/, 'ws');
+    // 同源（base 为空）时，WS 用页面 origin 推出绝对 ws/wss 地址；否则由 base 推出。
+    this.wsBase = this.base
+      ? this.base.replace(/^http/, 'ws')
+      : typeof location !== 'undefined'
+        ? location.origin.replace(/^http/, 'ws')
+        : '';
     try {
       const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
       if (t) {
