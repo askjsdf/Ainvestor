@@ -10,14 +10,22 @@ import {
   ArrowRight,
   RotateCcw,
   Lock,
+  Zap,
+  Square,
+  CircleDot,
 } from 'lucide-react';
 import {
   PIPELINE_STAGE_IDS,
   PIPELINE_STAGE_MAP,
+  DUE_DILIGENCE_SUBSTEPS,
+  isDueDiligenceStage,
+  normalizeStageId,
   stageIndex,
   nextStageId,
   stageTitle,
   isDeepResearchStage,
+  type AgentId,
+  type AgentRuntimeStatus,
   type Deliverable,
   type Report,
 } from '@ainvestor/shared';
@@ -39,26 +47,57 @@ export function StudioPanel({ onOpenReport, onCollapse }: Props) {
   const deliverables = useWorkstationStore((s) => s.deliverables);
   const startWorkflow = useWorkstationStore((s) => s.startWorkflow);
   const startResearch = useWorkstationStore((s) => s.startResearch);
+  const startDueDiligence = useWorkstationStore((s) => s.startDueDiligence);
+  const redoDueDiligenceExpert = useWorkstationStore((s) => s.redoDueDiligenceExpert);
   const advanceStage = useWorkstationStore((s) => s.advanceStage);
   const gotoStage = useWorkstationStore((s) => s.gotoStage);
+  const startFullPipeline = useWorkstationStore((s) => s.startFullPipeline);
+  const stopFullPipeline = useWorkstationStore((s) => s.stopFullPipeline);
+  const runtimes = useWorkstationStore((s) => s.agentRuntimes);
+  const dd = useWorkstationStore((s) => s.dd);
+  const autoPipeline = useWorkstationStore((s) => s.autoPipeline);
+  const research = useWorkstationStore((s) => s.research);
 
-  // 深度研究阶段走「计划卡」流程，其余阶段直接跑
+  // 深度研究阶段走「计划卡」流程；尽调走「5 Tab 计划卡」；其余（背景调查）直接跑
   const runStage = (id: string) => {
-    if (isDeepResearchStage(id)) void startResearch(id);
+    if (isDueDiligenceStage(id)) void startDueDiligence();
+    else if (isDeepResearchStage(id)) void startResearch(id);
     else void startWorkflow(id);
   };
   const projectId = useWorkstationStore((s) => s.projectId);
   const [expOpen, setExpOpen] = useState(false);
   const [tab, setTab] = useState<'flow' | 'outputs'>('flow');
 
-  const currentStage = project?.currentStage ?? 'background_check';
+  const currentStage = normalizeStageId(project?.currentStage);
   const curIdx = stageIndex(currentStage);
   const overviewStatus = project?.overview?.status;
-  // 当前阶段是否在跑：背景调查看 overview.status；其余看 run.status（同一时刻只跑一个阶段）
-  const busy = currentStage === 'background_check' ? overviewStatus === 'running' : run?.status === 'running';
+
+  // ── 尽调合并阶段派生态 ──
+  const ACTIVE_RT: Set<AgentRuntimeStatus> = new Set(['thinking', 'analyzing', 'writing', 'scanning', 'tool_calling', 'speaking', 'meeting']);
+  const ddReady = (agentId: AgentId): boolean =>
+    reports.some((r) => r.agentId === agentId && (r.kind ?? 'report') === 'report' && r.status === 'ready' && (r.isLatest ?? true));
+  const ddSubStatus = (agentId: AgentId): 'done' | 'running' | 'idle' => {
+    if (ddReady(agentId)) return 'done';
+    return ACTIVE_RT.has(runtimes[agentId]?.status) ? 'running' : 'idle';
+  };
+  const ddDone = DUE_DILIGENCE_SUBSTEPS.filter((s) => ddReady(s.agentId)).length;
+  const ddTotal = DUE_DILIGENCE_SUBSTEPS.length;
+  const ddRunningIdx = DUE_DILIGENCE_SUBSTEPS.findIndex((s) => ddSubStatus(s.agentId) === 'running');
+  const ddBusy = dd.phase === 'planning' || dd.phase === 'running' || ddRunningIdx >= 0;
+  const singleResearchBusy = research.phase === 'planning' || research.phase === 'running';
+
+  // 当前阶段是否在跑：一键全流程时恒忙；背景调查看 overview.status；尽调看 5 专家态；其余看 run/研究态
+  const busy = autoPipeline
+    ? true
+    : currentStage === 'background_check'
+      ? overviewStatus === 'running'
+      : isDueDiligenceStage(currentStage)
+        ? ddBusy
+        : run?.status === 'running' || singleResearchBusy;
 
   const stageHasArtifact = (id: string): boolean => {
     if (id === 'background_check') return overviewStatus === 'ready' || overviewStatus === 'partial';
+    if (isDueDiligenceStage(id)) return ddDone >= ddTotal;
     const def = PIPELINE_STAGE_MAP[id];
     if (!def?.agentId) return false;
     const kind = def.kind ?? 'report';
@@ -78,17 +117,47 @@ export function StudioPanel({ onOpenReport, onCollapse }: Props) {
   const next = nextStageId(currentStage);
   const curTitle = stageTitle(currentStage);
 
+  type Primary = { label: string; icon: typeof Play; onClick?: () => void; disabled: boolean; spin?: boolean };
+
   // 底部主行动按钮（随当前阶段子态变化）
-  const primary: { label: string; icon: typeof Play; onClick?: () => void; disabled: boolean; spin?: boolean } =
-    curStatus === 'running'
-      ? { label: `${curTitle}进行中…`, icon: Loader2, disabled: true, spin: true }
-      : curStatus === 'idle'
-        ? { label: `开始${curTitle}`, icon: Play, disabled: false, onClick: () => runStage(currentStage) }
-        : next // ready 且有下一步
-          ? { label: `进入下一步：${stageTitle(next)}`, icon: ArrowRight, disabled: false, onClick: () => void advanceStage() }
-          : { label: '全流程已完成', icon: Check, disabled: true };
+  let primary: Primary;
+  if (autoPipeline) {
+    // 一键全流程：主按钮显示自动推进态（禁用），停止在第二行
+    primary = { label: '自动全流程进行中…', icon: Loader2, disabled: true, spin: true };
+  } else if (isDueDiligenceStage(currentStage)) {
+    // 尽调合并阶段的专属子态
+    primary =
+      dd.phase === 'plan'
+        ? { label: '研究计划待确认（见对话区）', icon: Loader2, disabled: true }
+        : ddBusy
+          ? {
+              label: `尽调进行中… (${ddDone}/${ddTotal}${ddRunningIdx >= 0 ? ' · ' + DUE_DILIGENCE_SUBSTEPS[ddRunningIdx].title : ''})`,
+              icon: Loader2,
+              disabled: true,
+              spin: true,
+            }
+          : ddDone >= ddTotal
+            ? next
+              ? { label: `进入下一步：${stageTitle(next)}`, icon: ArrowRight, disabled: false, onClick: () => void advanceStage() }
+              : { label: '全流程已完成', icon: Check, disabled: true }
+            : { label: '开始深度尽调', icon: Play, disabled: false, onClick: () => void startDueDiligence() };
+  } else {
+    primary =
+      curStatus === 'running'
+        ? { label: `${curTitle}进行中…`, icon: Loader2, disabled: true, spin: true }
+        : curStatus === 'idle'
+          ? { label: `开始${curTitle}`, icon: Play, disabled: false, onClick: () => runStage(currentStage) }
+          : next // ready 且有下一步
+            ? { label: `进入下一步：${stageTitle(next)}`, icon: ArrowRight, disabled: false, onClick: () => void advanceStage() }
+            : { label: '全流程已完成', icon: Check, disabled: true };
+  }
+
+  // 一键全流程按钮：非最后阶段、且未在自动跑时可用
+  const atLastStage = curIdx >= PIPELINE_STAGE_IDS.length - 1 && stageHasArtifact(currentStage);
+  const showFullPipeline = !atLastStage;
 
   const onRowClick = (id: string, st: StageStatus) => {
+    if (autoPipeline) return; // 自动全流程中不允许手动操作
     if (st === 'locked' || st === 'running') return;
     if (st === 'done') {
       if (confirm(`回到「${stageTitle(id)}」阶段？其后的步骤将重新锁定（已产出的内容会保留）。`)) void gotoStage(id);
@@ -155,13 +224,20 @@ export function StudioPanel({ onOpenReport, onCollapse }: Props) {
                   : st === 'ready'
                     ? `${sTitle}（点击可重做本阶段）`
                     : sTitle;
+            const ddSubtitle = ddBusy
+              ? `进行中 ${ddDone}/${ddTotal}${ddRunningIdx >= 0 ? ' · ' + DUE_DILIGENCE_SUBSTEPS[ddRunningIdx].title : ''}`
+              : dd.phase === 'plan'
+                ? '研究计划待确认'
+                : ddDone >= ddTotal
+                  ? '5 份已出稿 · 可进入下一步'
+                  : '待开始（5 位专家）';
             return (
+              <div key={id}>
               <button
-                key={id}
                 onClick={() => onRowClick(id, st)}
                 aria-current={isActive ? 'step' : undefined}
                 title={title}
-                disabled={st === 'locked' || st === 'running'}
+                disabled={st === 'locked' || st === 'running' || autoPipeline}
                 className={`group relative grid w-full grid-cols-[40px_1fr] gap-2.5 px-2.5 py-2.5 text-left transition-all ${
                   isActive
                     ? 'bg-black/[0.04] dark:bg-white/10'
@@ -170,9 +246,6 @@ export function StudioPanel({ onOpenReport, onCollapse }: Props) {
                       : 'bg-white/20 dark:bg-white/6'
                 } ${st === 'locked' ? 'opacity-45' : ''} disabled:cursor-not-allowed`}
               >
-                {index < PIPELINE_STAGE_IDS.length - 1 && (
-                  <span className="absolute left-[30px] top-11 h-[calc(100%-8px)] w-px bg-black/12 dark:bg-white/22" />
-                )}
                 <div
                   className={`relative z-10 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border text-[10px] font-black tabular-nums ${
                     isActive
@@ -195,23 +268,65 @@ export function StudioPanel({ onOpenReport, onCollapse }: Props) {
                 <div className="min-w-0 flex-1">
                   <span className="block truncate text-[12px] font-bold leading-tight text-[var(--ios26-text)]">{sTitle}</span>
                   <p className="mt-0.5 truncate text-[10px] leading-4 text-neutral-500 dark:text-neutral-300/90">
-                    {st === 'running' ? '深度调研中…' : st === 'done' ? '已完成' : isActive && st === 'ready' ? '已出稿 · 可改或进入下一步' : isActive && st === 'idle' ? '待开始' : st === 'locked' ? '待解锁' : ''}
+                    {isDueDiligenceStage(id) && isActive
+                      ? ddSubtitle
+                      : st === 'running' ? '深度调研中…' : st === 'done' ? '已完成' : isActive && st === 'ready' ? '已出稿 · 可改或进入下一步' : isActive && st === 'idle' ? '待开始' : st === 'locked' ? '待解锁' : ''}
                   </p>
                 </div>
-                {isActive && st === 'ready' && (
+                {isActive && st === 'ready' && !isDueDiligenceStage(id) && (
                   <RotateCcw
                     size={13}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 opacity-0 transition-opacity group-hover:opacity-100"
                   />
                 )}
               </button>
+              {/* 尽调合并阶段：当前阶段时展开 5 个子行（实时状态 / 完成后可单独重做） */}
+              {isDueDiligenceStage(id) && isActive && (
+                <div className="ml-[26px] border-l border-black/12 pl-3 dark:border-white/22">
+                  {DUE_DILIGENCE_SUBSTEPS.map((sub) => {
+                    const sst = ddSubStatus(sub.agentId);
+                    return (
+                      <button
+                        key={sub.id}
+                        onClick={() => {
+                          if (autoPipeline || sst !== 'done') return;
+                          if (confirm(`单独重做「${sub.title}」？将基于最新资料重新生成（旧版本保留）。`)) void redoDueDiligenceExpert(sub.agentId);
+                        }}
+                        disabled={autoPipeline || sst !== 'done'}
+                        title={sst === 'done' ? `${sub.title}（已完成，点击可单独重做）` : sub.title}
+                        className="group flex w-full items-center gap-2 py-1.5 pl-1 pr-2 text-left disabled:cursor-default"
+                      >
+                        <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center">
+                          {sst === 'running' ? (
+                            <Loader2 size={12} className="animate-spin text-black dark:text-white" />
+                          ) : sst === 'done' ? (
+                            <Check size={12} strokeWidth={3} className="text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <CircleDot size={11} className="text-neutral-300 dark:text-neutral-600" />
+                          )}
+                        </span>
+                        <span className={`flex-1 truncate text-[11px] font-semibold ${sst === 'idle' ? 'text-neutral-400 dark:text-neutral-500' : 'text-[var(--ios26-text)]'}`}>
+                          {sub.title}
+                        </span>
+                        <span className="text-[9px] text-neutral-400">
+                          {sst === 'running' ? '进行中' : sst === 'done' ? '已完成' : '等待'}
+                        </span>
+                        {sst === 'done' && !autoPipeline && (
+                          <RotateCcw size={11} className="text-neutral-400 opacity-0 transition-opacity group-hover:opacity-100" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              </div>
             );
           })}
         </div>
       </div>
 
       {/* 主行动按钮：固定流程底部常驻 */}
-      <div className="border-t border-black/5 px-3 py-2.5 dark:border-white/12">
+      <div className="space-y-1.5 border-t border-black/5 px-3 py-2.5 dark:border-white/12">
         <button
           onClick={() => {
             if (primary.disabled) return;
@@ -223,6 +338,26 @@ export function StudioPanel({ onOpenReport, onCollapse }: Props) {
           <primary.icon size={14} className={primary.spin ? 'animate-spin' : ''} />
           <span className="truncate">{primary.label}</span>
         </button>
+        {/* 第二行：一键全流程 / 自动运行时停止 */}
+        {autoPipeline ? (
+          <button
+            onClick={() => void stopFullPipeline()}
+            className="ios26-chip flex h-8 w-full items-center justify-center gap-1.5 rounded-[12px] text-[12px] font-bold text-red-600 dark:text-red-400"
+          >
+            <Square size={12} /> 停止全流程（当前阶段跑完后停下）
+          </button>
+        ) : (
+          showFullPipeline && (
+            <button
+              onClick={() => {
+                if (confirm('一键全流程：从当前阶段起自动跑到备忘录（各阶段不再逐个弹计划卡）。确定？')) void startFullPipeline();
+              }}
+              className="ios26-chip flex h-8 w-full items-center justify-center gap-1.5 rounded-[12px] text-[12px] font-bold"
+            >
+              <Zap size={12} /> 一键全流程（从当前阶段起）
+            </button>
+          )
+        )}
       </div>
       </>
       )}

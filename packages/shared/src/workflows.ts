@@ -269,28 +269,63 @@ export const WORKFLOWS = WORKFLOW_DEFS;
 // 体验完全统一：除背景调查外，每个阶段 = 一张计划卡 → 执行 → 一份报告（无例外）。
 // 尽调拆成 5 个独立节点（技术/业务/市场/法务/财务），用户逐节点推进，各自一张计划卡。
 
+/** 尽调合并阶段的一个子步骤（技术/业务/市场/法务/财务，各出一份 deep research 报告） */
+export interface PipelineSubstepDef {
+  id: string;
+  title: string;
+  agentId: AgentId;
+}
+
 export interface PipelineStageDef {
   id: string;
   title: string;
-  /** 主笔专家；存在即为「deep research 报告阶段」（背景调查无） */
+  /** 主笔专家；存在即为「deep research 报告阶段」（背景调查、尽调合并阶段无单一专家） */
   agentId?: AgentId;
   /** 产物类型，区分同一专家的不同产物（投委会=report，备忘录=memo） */
   kind?: 'report' | 'memo';
+  /** 尽调合并阶段：UI 一行、执行时顺序跑多份报告。存在即为「多专家合并阶段」 */
+  substeps?: PipelineSubstepDef[];
 }
 
 export const PIPELINE_STAGES: PipelineStageDef[] = [
   { id: 'background_check', title: '背景调查' },
   { id: 'preliminary_screening', title: '初筛分析', agentId: 'preliminary_screening' },
-  { id: 'dd_tech', title: '技术尽调', agentId: 'tech_savvy_master' },
-  { id: 'dd_business', title: '业务尽调', agentId: 'business_analyst' },
-  { id: 'dd_market', title: '市场尽调', agentId: 'market_researcher' },
-  { id: 'dd_legal', title: '法务尽调', agentId: 'legal_expert' },
-  { id: 'dd_financial', title: '财务尽调', agentId: 'financial_analyst' },
+  {
+    id: 'due_diligence',
+    title: '深度尽调',
+    substeps: [
+      { id: 'dd_tech', title: '技术尽调', agentId: 'tech_savvy_master' },
+      { id: 'dd_business', title: '业务尽调', agentId: 'business_analyst' },
+      { id: 'dd_market', title: '市场尽调', agentId: 'market_researcher' },
+      { id: 'dd_legal', title: '法务尽调', agentId: 'legal_expert' },
+      { id: 'dd_financial', title: '财务尽调', agentId: 'financial_analyst' },
+    ],
+  },
   { id: 'investment_analysis', title: '综合投资分析', agentId: 'investment_analyst' },
   { id: 'devils_advocate', title: '反对派质疑', agentId: 'devils_advocate' },
   { id: 'ic_decision', title: '投委会意见书', agentId: 'investment_manager', kind: 'report' },
   { id: 'gen_memo', title: '投资备忘录', agentId: 'investment_manager', kind: 'memo' },
 ];
+
+/** 尽调合并阶段 id */
+export const DUE_DILIGENCE_STAGE_ID = 'due_diligence';
+
+/** 尽调合并阶段的 5 个子步骤（技术/业务/市场/法务/财务） */
+export const DUE_DILIGENCE_SUBSTEPS: PipelineSubstepDef[] =
+  PIPELINE_STAGES.find((s) => s.id === DUE_DILIGENCE_STAGE_ID)?.substeps ?? [];
+
+export function isDueDiligenceStage(id: string): boolean {
+  return id === DUE_DILIGENCE_STAGE_ID;
+}
+
+/** 旧阶段 id（1.x 把尽调拆成 5 段）→ 合并后的 due_diligence，保证试用用户老项目游标不错乱 */
+const LEGACY_DD_STAGE_IDS = new Set(['dd_tech', 'dd_business', 'dd_market', 'dd_legal', 'dd_financial']);
+
+/** 归一化游标：缺省=background_check；旧 dd_* → due_diligence */
+export function normalizeStageId(id?: string | null): string {
+  if (!id) return 'background_check';
+  return LEGACY_DD_STAGE_IDS.has(id) ? DUE_DILIGENCE_STAGE_ID : id;
+}
 
 export const PIPELINE_STAGE_IDS: string[] = PIPELINE_STAGES.map((s) => s.id);
 export const PIPELINE_STAGE_MAP: Record<string, PipelineStageDef> = Object.fromEntries(

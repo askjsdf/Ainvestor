@@ -10,6 +10,7 @@ import { db, schema } from '../db';
 import { eventHub } from '../events/hub';
 import { loadSourcesText, loadProjectRow } from './context';
 import { bochaSearch } from './search';
+import { refreshProject } from './runner';
 import { config } from '../config';
 
 const now = () => new Date().toISOString();
@@ -76,6 +77,7 @@ export async function runBackgroundCheck(projectId: string, model: LanguageModel
   });
 
   await persist('all', true);
+  await refreshProject(projectId);   // 背景调查完成 → 刷新卡片派生数据（含已分析%）
 }
 
 /** 按需更新指定模块（投资总监复用 / 单模块重试） */

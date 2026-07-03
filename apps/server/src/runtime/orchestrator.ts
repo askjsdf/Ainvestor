@@ -16,7 +16,12 @@ import {
   type OverviewModuleKey,
   DEEP_RESEARCH_STAGE_AGENT,
   PIPELINE_STAGE_MAP,
+  PIPELINE_STAGE_IDS,
+  DUE_DILIGENCE_SUBSTEPS,
   isDeepResearchStage,
+  isDueDiligenceStage,
+  normalizeStageId,
+  stageIndex,
   stageTitle,
 } from '@ainvestor/shared';
 import { createModel, directorPlan, directorKeywordFallback, decideAgentAction, generateFactCard, type ComposedStep, type DirectorPlan, type AgentAction } from '@ainvestor/agents';
@@ -28,8 +33,8 @@ import { WorkflowRunner, type RunnerOpts } from './runner';
 import { ensureTeamConversation, ensurePrivateConversation } from './conversations';
 import { buildProjectContext, loadSourcesText, loadRefsText, loadProjectRow } from './context';
 import { runBackgroundCheck, refreshOverviewModules } from './overview';
-import { advanceStage, gotoStage, stageGateReason } from './pipeline';
-import { startResearchPlan, runResearchReport, getPendingResearch } from './research';
+import { advanceStage, gotoStage, stageGateReason, setStageCursor, stageHasArtifact } from './pipeline';
+import { startResearchPlan, runResearchReport, runResearchReportAuto, getPendingResearch, startDueDiligencePlan, confirmDueDiligence, runDueDiligenceAuto } from './research';
 import type { ResearchPlan } from '@ainvestor/agents';
 
 // ─── 初始化 & 热切换 ───────────────────────────────────────────────────────────
@@ -113,7 +118,7 @@ export async function runWorkflow(projectId: string, workflowId: string): Promis
   }
   // 固定流程闸：只能执行「当前阶段」的工作流（防 AI/误操作提前跑后续阶段）
   const proj = await loadProjectRow(projectId);
-  const currentStage = proj?.currentStage ?? 'background_check';
+  const currentStage = normalizeStageId(proj?.currentStage);
   const reason = stageGateReason(workflowId, currentStage);
   if (reason) {
     await emitSystemMsg(projectId, reason);
@@ -125,6 +130,13 @@ export async function runWorkflow(projectId: string, workflowId: string): Promis
     if (!_model) return;
     busy.add(projectId);
     try { await runBackgroundCheck(projectId, _model); } finally { busy.delete(projectId); }
+    return;
+  }
+  // 深度尽调（合并阶段）：一次性为 5 位专家出计划 → 推「5 Tab 计划卡」等用户确认，不直接跑
+  if (isDueDiligenceStage(workflowId)) {
+    if (!_model) return;
+    busy.add(projectId);
+    try { await startDueDiligencePlan(projectId, _model); } finally { busy.delete(projectId); }
     return;
   }
   // Deep research 报告阶段：先出研究计划卡（等用户确认后再执行），不直接跑
@@ -214,6 +226,114 @@ export async function replanResearch(projectId: string, note?: string): Promise<
 }
 
 
+// ─── 深度尽调（合并阶段）─────────────────────────────────────────────────────
+
+/** 「5 Tab 计划卡」确认：按用户确认的 5 份计划顺序执行尽调 */
+export async function confirmDueDiligenceRun(
+  projectId: string,
+  confirmed: { agentId: AgentId; plan: ResearchPlan }[],
+): Promise<void> {
+  if (!_model || busy.has(projectId)) return;
+  busy.add(projectId);
+  try {
+    await confirmDueDiligence(projectId, _model, confirmed);
+  } finally {
+    busy.delete(projectId);
+  }
+}
+
+/** 「5 Tab 计划卡」重新规划：带调整意见重出 5 份计划 */
+export async function replanDueDiligence(projectId: string, note?: string): Promise<void> {
+  if (!_model || busy.has(projectId)) return;
+  busy.add(projectId);
+  try {
+    await startDueDiligencePlan(projectId, _model, { note });
+  } finally {
+    busy.delete(projectId);
+  }
+}
+
+/** 单独重做某一位尽调专家：复用单阶段计划卡流程（续版本） */
+export async function redoDueDiligenceExpert(projectId: string, agentId: AgentId): Promise<void> {
+  if (!_model || busy.has(projectId)) return;
+  const sub = DUE_DILIGENCE_SUBSTEPS.find((s) => s.agentId === agentId);
+  if (!sub) return;
+  const [prev] = await db
+    .select({ lineageId: schema.reports.lineageId })
+    .from(schema.reports)
+    .where(
+      and(
+        eq(schema.reports.projectId, projectId),
+        eq(schema.reports.agentId, agentId),
+        eq(schema.reports.isLatest, true),
+        eq(schema.reports.status, 'ready'),
+      ),
+    )
+    .limit(1);
+  busy.add(projectId);
+  try {
+    await startResearchPlan(projectId, _model, agentId, { overrides: { title: sub.title }, lineageId: prev?.lineageId ?? undefined });
+  } finally {
+    busy.delete(projectId);
+  }
+}
+
+// ─── 一键全流程（自动驾驶固定流程状态机）─────────────────────────────────────
+// 从当前游标起（跳过背景调查），逐阶段：前进游标 → auto 跑本阶段（无计划卡）→ 校验产物。
+// 已完成的阶段跳过；某阶段无产物则暂停等用户处理。计划卡/游标推进全部自动。
+
+const fullStop = new Set<string>();
+
+/** 用户点「停止」：当前阶段跑完后停下（无法中断进行中的 LLM 调用） */
+export function stopFullPipeline(projectId: string): void {
+  fullStop.add(projectId);
+}
+
+/** auto 跑单个阶段（无计划卡）：尽调=顺序 5 专家；其余深研阶段=单专家 */
+async function runStageAuto(projectId: string, stage: string): Promise<void> {
+  if (!_model) return;
+  if (isDueDiligenceStage(stage)) {
+    await runDueDiligenceAuto(projectId, _model);
+    return;
+  }
+  const def = PIPELINE_STAGE_MAP[stage];
+  if (!def?.agentId) return;
+  await runResearchReportAuto(projectId, _model, def.agentId, { overrides: { title: def.title }, kind: def.kind });
+}
+
+export async function runFullPipeline(projectId: string): Promise<void> {
+  if (!_model || busy.has(projectId)) return;
+  fullStop.delete(projectId);
+  busy.add(projectId);
+  await eventHub.emit({ type: 'pipeline.auto', projectId, status: 'started', at: now() });
+  let outcome: 'done' | 'stopped' | 'error' = 'done';
+  try {
+    const proj = await loadProjectRow(projectId);
+    const startIdx = Math.max(1, stageIndex(normalizeStageId(proj?.currentStage))); // 跳过背景调查(idx 0)
+    for (let i = startIdx; i < PIPELINE_STAGE_IDS.length; i++) {
+      if (fullStop.has(projectId)) { outcome = 'stopped'; break; }
+      const stage = PIPELINE_STAGE_IDS[i];
+      await setStageCursor(projectId, stage);
+      await eventHub.emit({ type: 'pipeline.auto', projectId, status: 'stage', stage, at: now() });
+      if (await stageHasArtifact(projectId, stage)) continue; // 已完成不重跑
+      await runStageAuto(projectId, stage);
+      if (!(await stageHasArtifact(projectId, stage))) {
+        await emitSystemMsg(projectId, `一键全流程在「${stageTitle(stage)}」阶段未产出结果，已暂停。请手动处理后继续。`);
+        outcome = 'error';
+        break;
+      }
+    }
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[orchestrator] runFullPipeline failed:', err);
+    outcome = 'error';
+  } finally {
+    fullStop.delete(projectId);
+    busy.delete(projectId);
+    await eventHub.emit({ type: 'pipeline.auto', projectId, status: outcome, at: now() });
+  }
+}
+
 // ─── 团队群聊 ────────────────────────────────────────────────────────────────
 
 /**
@@ -258,7 +378,7 @@ async function directorTurn(projectId: string, convId: string, text: string, ref
 
   // 固定流程当前阶段（约束总监只在本阶段行动）
   const projRow = await loadProjectRow(projectId);
-  const currentStage = projRow?.currentStage ?? 'background_check';
+  const currentStage = normalizeStageId(projRow?.currentStage);
 
   let plan: DirectorPlan;
   if (_model) {

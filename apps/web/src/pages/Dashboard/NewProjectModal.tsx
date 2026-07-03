@@ -1,31 +1,58 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { X, UploadCloud, Loader2, Sparkles } from 'lucide-react';
+import { X, UploadCloud, Loader2, Sparkles, FileText } from 'lucide-react';
 import { useProjectsStore } from '@/store/projectsStore';
 import { client } from '@/services';
-
-const INDUSTRIES = ['AI & 机器人', '生物医药', '新能源', 'FinTech & Web3', '医疗器械', '商业航天', '低空经济', '半导体'];
-const ROUNDS = ['天使轮', 'Pre-A', 'A 轮', 'B 轮', 'C 轮'];
+import { ACCEPT_EXT, filterAccepted } from '@/lib/upload';
 
 export function NewProjectModal({ onClose }: { onClose: () => void }) {
   const create = useProjectsStore((s) => s.create);
   const navigate = useNavigate();
   const [name, setName] = useState('');
-  const [industry, setIndustry] = useState(INDUSTRIES[0]);
-  const [round, setRound] = useState(ROUNDS[2]);
+  const [industry, setIndustry] = useState('');
+  const [round, setRound] = useState('');
   const [description, setDescription] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [dragOver, setDragOver] = useState(false);
   const [creating, setCreating] = useState(false);
 
+  /** 追加文件：过滤支持的格式 + 去重（按名称+大小） */
+  const addFiles = (incoming: File[]) => {
+    const { ok, skipped } = filterAccepted(incoming);
+    if (skipped) alert(`${skipped} 个不支持的格式已跳过（仅支持 ${ACCEPT_EXT}）`);
+    if (!ok.length) return;
+    setFiles((prev) => {
+      const seen = new Set(prev.map((f) => `${f.name}_${f.size}`));
+      return [...prev, ...ok.filter((f) => !seen.has(`${f.name}_${f.size}`))];
+    });
+  };
+
   const handleCreate = async () => {
-    if (!name.trim()) return;
+    if (!name.trim() || creating) return;
     setCreating(true);
-    const p = await create({ name, industry, financingRound: round, description });
-    if (file) {
-      await client.uploadSource(p.id, file);
+    try {
+      const p = await create({
+        name: name.trim(),
+        industry: industry.trim(),
+        financingRound: round.trim(),
+        description: description.trim(),
+      });
+      // 逐个上传（单个失败不阻断建项目）
+      const failed: string[] = [];
+      for (const f of files) {
+        try {
+          await client.uploadSource(p.id, f);
+        } catch {
+          failed.push(f.name);
+        }
+      }
+      if (failed.length) alert(`部分资料上传失败：${failed.join('、')}。可进入项目后重新上传。`);
+      onClose(); // 关闭弹窗状态，避免返回列表页时又弹出新建框
+      navigate(`/projects/${p.id}`);
+    } catch {
+      setCreating(false);
+      alert('创建项目失败，请重试。');
     }
-    setCreating(false);
-    navigate(`/projects/${p.id}`);
   };
 
   return (
@@ -53,27 +80,21 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-neutral-500">所属赛道</label>
-              <select
+              <input
                 value={industry}
                 onChange={(e) => setIndustry(e.target.value)}
-                className="ios26-input w-full rounded-[14px] px-3 py-2.5 text-sm font-medium text-neutral-900 outline-none"
-              >
-                {INDUSTRIES.map((i) => (
-                  <option key={i}>{i}</option>
-                ))}
-              </select>
+                placeholder="如：AI & 机器人"
+                className="ios26-input w-full rounded-[14px] px-3 py-2.5 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-400"
+              />
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-neutral-500">融资轮次</label>
-              <select
+              <input
                 value={round}
                 onChange={(e) => setRound(e.target.value)}
-                className="ios26-input w-full rounded-[14px] px-3 py-2.5 text-sm font-medium text-neutral-900 outline-none"
-              >
-                {ROUNDS.map((r) => (
-                  <option key={r}>{r}</option>
-                ))}
-              </select>
+                placeholder="如：A 轮"
+                className="ios26-input w-full rounded-[14px] px-3 py-2.5 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-400"
+              />
             </div>
           </div>
 
@@ -88,18 +109,55 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
             />
           </div>
 
-          <label className="ios26-card-subtle flex cursor-pointer flex-col items-center justify-center rounded-[18px] border-dashed py-6 transition-colors hover:border-black/20">
+          {/* 批量上传：点击 or 拖拽，多文件 */}
+          <label
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={(e) => { e.preventDefault(); setDragOver(false); }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              addFiles(Array.from(e.dataTransfer.files ?? []));
+            }}
+            className={`ios26-card-subtle flex cursor-pointer flex-col items-center justify-center rounded-[18px] border-dashed py-6 transition-colors ${
+              dragOver ? 'border-black/30 bg-black/[0.04]' : 'hover:border-black/20'
+            }`}
+          >
             <input
               type="file"
+              multiple
+              accept={ACCEPT_EXT}
               className="hidden"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                addFiles(Array.from(e.target.files ?? []));
+                e.currentTarget.value = '';
+              }}
             />
             <UploadCloud size={22} className="mb-2 text-neutral-400" />
             <span className="text-sm font-medium text-neutral-700">
-              {file?.name ?? '点击上传 BP 文件'}
+              {dragOver ? '松手上传' : '点击或拖拽上传资料（可多选）'}
             </span>
-            <span className="mt-0.5 text-xs text-neutral-400">PDF / Word / PPT</span>
+            <span className="mt-0.5 text-xs text-neutral-400">支持 PDF / PPT / Word / Excel / TXT</span>
           </label>
+
+          {/* 已选文件列表 */}
+          {files.length > 0 && (
+            <div className="space-y-1.5">
+              {files.map((f, i) => (
+                <div key={`${f.name}_${f.size}`} className="flex items-center gap-2 rounded-[12px] bg-black/[0.03] px-3 py-2">
+                  <FileText size={14} className="flex-shrink-0 text-neutral-400" />
+                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-neutral-700">{f.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                    title="移除"
+                    className="ios26-icon-button flex-shrink-0 rounded-[8px] p-1 text-neutral-400 hover:text-red-500"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="mt-6 flex gap-3">

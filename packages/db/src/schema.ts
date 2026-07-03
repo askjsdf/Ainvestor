@@ -28,8 +28,26 @@ export const organizations = pgTable('organizations', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   type: text('type').notNull().default('VC'),
+  /** 账号积分余额（每账号=独立 org）。初始 500；每产出一份报告扣 5 */
+  credits: integer('credits').notNull().default(500),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** 积分流水（扣减/充值明细，设置-积分里展示） */
+export const creditLedger = pgTable(
+  'credit_ledger',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id').notNull(),
+    delta: integer('delta').notNull(),
+    reason: text('reason').notNull(), // 'report' | 'grant' | ...
+    reportId: text('report_id'),
+    projectId: text('project_id'),
+    balanceAfter: integer('balance_after').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ orgIdx: index('credit_ledger_org_idx').on(t.orgId) }),
+);
 
 export const users = pgTable('users', {
   id: text('id').primaryKey(),

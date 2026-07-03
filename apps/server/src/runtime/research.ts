@@ -13,7 +13,7 @@ import {
   type OnResearchStep,
   type ResearchPlan,
 } from '@ainvestor/agents';
-import { AGENTS, teamConversationId, type AgentId, type DocumentKind, type OverviewStep, type Report, type ResearchThinkingBlock } from '@ainvestor/shared';
+import { AGENTS, teamConversationId, DUE_DILIGENCE_SUBSTEPS, type AgentId, type DocumentKind, type OverviewStep, type Report, type ResearchThinkingBlock } from '@ainvestor/shared';
 import { eventHub } from '../events/hub';
 import { uid } from '../lib';
 import { loadProjectRow, factCardOf, loadSourcesText } from './context';
@@ -40,10 +40,10 @@ export function clearPendingResearch(projectId: string): void {
   pendingResearch.delete(projectId);
 }
 
-function emitProgress(projectId: string, agentId: AgentId, kind: string, text: string) {
+function emitProgress(projectId: string, agentId: AgentId, kind: string, text: string, conversationId?: string) {
   const k = (kind === 'plan' ? 'info' : kind) as OverviewStep['kind'];
   const step: OverviewStep = { kind: k, text, at: now() };
-  void eventHub.emit({ type: 'research.progress', projectId, agentId, step, at: now() });
+  void eventHub.emit({ type: 'research.progress', projectId, agentId, step, conversationId, at: now() });
 }
 
 /** 组装规划用的上下文摘要：项目信息 + 档案卡 + 背景调查总览摘要 */
@@ -145,7 +145,8 @@ export async function startResearchPlan(
   pendingResearch.set(projectId, {
     agentId, overrides: opts?.overrides, kind: opts?.kind, lineageId: opts?.lineageId, conversationId: opts?.conversationId,
   });
-  emitProgress(projectId, agentId, 'plan', '正在制定研究计划…');
+  const convId = opts?.conversationId;
+  emitProgress(projectId, agentId, 'plan', '正在制定研究计划…', convId);
   let ctx = await buildContextDigest(projectId);
   if (opts?.note?.trim()) ctx += `\n\n# 用户对研究计划的调整要求（请据此修订计划）\n${opts.note.trim()}`;
   let plan: ResearchPlan;
@@ -153,10 +154,10 @@ export async function startResearchPlan(
     plan = await planResearch(model, { goal, contextDigest: ctx });
   } catch (err) {
     console.error('[research] planResearch failed, fallback:', err);
-    emitProgress(projectId, agentId, 'error', '自动规划失败，已生成默认计划，可手动编辑后开始');
+    emitProgress(projectId, agentId, 'error', '自动规划失败，已生成默认计划，可手动编辑后开始', convId);
     plan = defaultPlan(goal.title);
   }
-  await eventHub.emit({ type: 'research.plan', projectId, agentId, title: goal.title, plan, at: now() });
+  await eventHub.emit({ type: 'research.plan', projectId, agentId, title: goal.title, plan, conversationId: convId, at: now() });
   return plan;
 }
 
@@ -168,7 +169,7 @@ export async function runResearchReportAuto(
   projectId: string,
   model: LanguageModelV1,
   agentId: AgentId,
-  opts?: { overrides?: ResearchOverrides; lineageId?: string; conversationId?: string; runId?: string },
+  opts?: { overrides?: ResearchOverrides; kind?: DocumentKind; lineageId?: string; conversationId?: string; runId?: string },
 ): Promise<Report> {
   const goal = buildResearchGoal(agentId, opts?.overrides);
   const ctx = await buildContextDigest(projectId);
@@ -179,7 +180,67 @@ export async function runResearchReportAuto(
     console.error('[research] auto planResearch failed, fallback:', err);
     plan = defaultPlan(goal.title);
   }
-  return runResearchReport(projectId, model, { agentId, plan, overrides: opts?.overrides, lineageId: opts?.lineageId, conversationId: opts?.conversationId, runId: opts?.runId });
+  return runResearchReport(projectId, model, { agentId, plan, overrides: opts?.overrides, kind: opts?.kind, lineageId: opts?.lineageId, conversationId: opts?.conversationId, runId: opts?.runId });
+}
+
+// ─── 尽调合并阶段（5 位专家）─────────────────────────────────────────────
+// 交互路径：startDueDiligencePlan（一次性出 5 份计划 → 推「5 Tab 计划卡」）
+//          → confirmDueDiligence（按用户确认的 5 份计划顺序执行，逐份出报告）。
+// 自动路径（一键全流程）：runDueDiligenceAuto（自行规划、无卡，顺序跑 5 份）。
+
+/** 阶段1：为 5 位尽调专家各出一份研究计划，一次性推「5 Tab 计划卡」等用户确认。 */
+export async function startDueDiligencePlan(
+  projectId: string,
+  model: LanguageModelV1,
+  opts?: { note?: string },
+): Promise<void> {
+  let ctx = await buildContextDigest(projectId);
+  if (opts?.note?.trim()) ctx += `\n\n# 用户对研究计划的调整要求（请据此修订各专家计划）\n${opts.note.trim()}`;
+  const plans: { agentId: AgentId; title: string; plan: ResearchPlan }[] = [];
+  for (const sub of DUE_DILIGENCE_SUBSTEPS) {
+    const goal = buildResearchGoal(sub.agentId, { title: sub.title });
+    let plan: ResearchPlan;
+    try {
+      plan = await planResearch(model, { goal, contextDigest: ctx });
+    } catch (err) {
+      console.error(`[dd] planResearch failed for ${sub.agentId}, fallback:`, err);
+      plan = defaultPlan(goal.title);
+    }
+    plans.push({ agentId: sub.agentId, title: sub.title, plan });
+  }
+  await eventHub.emit({ type: 'dd.plan', projectId, title: '深度尽调', plans, at: now() });
+}
+
+/** 阶段2：按用户确认的 5 份计划，顺序执行 5 位专家的 deep research（逐份出报告）。 */
+export async function confirmDueDiligence(
+  projectId: string,
+  model: LanguageModelV1,
+  confirmed: { agentId: AgentId; plan: ResearchPlan }[],
+): Promise<void> {
+  const runId = `dd_${uid()}`;
+  const byAgent = new Map(confirmed.map((c) => [c.agentId, c.plan]));
+  for (const sub of DUE_DILIGENCE_SUBSTEPS) {
+    const plan = byAgent.get(sub.agentId);
+    if (!plan) continue; // 用户可能删掉了某个 Tab（一般不会）
+    try {
+      await runResearchReport(projectId, model, { agentId: sub.agentId, plan, overrides: { title: sub.title }, runId });
+    } catch (err) {
+      console.error(`[dd] expert ${sub.agentId} failed:`, err);
+      // 单个专家失败不阻断其余专家
+    }
+  }
+}
+
+/** 自动路径（一键全流程用）：5 位专家自行规划、顺序执行，已完成的跳过。 */
+export async function runDueDiligenceAuto(projectId: string, model: LanguageModelV1): Promise<void> {
+  const runId = `dd_${uid()}`;
+  for (const sub of DUE_DILIGENCE_SUBSTEPS) {
+    try {
+      await runResearchReportAuto(projectId, model, sub.agentId, { overrides: { title: sub.title }, runId });
+    } catch (err) {
+      console.error(`[dd] auto expert ${sub.agentId} failed:`, err);
+    }
+  }
 }
 
 /** 阶段2：按已确认计划执行 deep research → 产出报告（带引用）。 */
@@ -193,7 +254,8 @@ export async function runResearchReport(
   const kind: DocumentKind = opts.kind ?? 'report';
   const runId = opts.runId ?? `research_${uid()}`;
   const reportId = uid();
-  const onStep: OnResearchStep = (s) => emitProgress(projectId, agentId, s.kind, s.text);
+  const convId = opts.conversationId;
+  const onStep: OnResearchStep = (s) => emitProgress(projectId, agentId, s.kind, s.text, convId);
   clearPendingResearch(projectId);
 
   const skeleton: Report = {
@@ -213,7 +275,7 @@ export async function runResearchReport(
         goal, plan, tools, budget: goal.budget, refs,
         onThinking: (b) => {
           trace.push(b);
-          void eventHub.emit({ type: 'research.thinking', projectId, agentId, block: b, at: now() });
+          void eventHub.emit({ type: 'research.thinking', projectId, agentId, block: b, conversationId: convId, at: now() });
         },
       },
       onStep,
@@ -238,11 +300,11 @@ export async function runResearchReport(
     };
     await eventHub.emit({ type: 'agent.output', projectId, agentId, report: final, at: now() });
     await eventHub.emit({ type: 'agent.status', projectId, agentId, status: 'done', latestOutput: w.conclusion ?? `${AGENTS[agentId]?.roleCh ?? ''}完成`, progress: 100, at: now() });
-    // 专家在对话框里的一句话总结（#3）
-    const convId = opts.conversationId ?? teamConversationId(projectId);
+    // 专家在对话框里的一句话总结（#3）；复用上方的 convId（私聊则回退团队）
+    const chatConvId = convId ?? teamConversationId(projectId);
     await eventHub.emit({
       type: 'chat.message', projectId,
-      message: { id: uid(), projectId, conversationId: convId, authorType: 'agent', agentId, content: `📄 《${goal.title}》已完成${w.totalScore != null ? `（评分 ${w.totalScore}）` : ''}。${w.conclusion ?? ''}`, createdAt: now() },
+      message: { id: uid(), projectId, conversationId: chatConvId, authorType: 'agent', agentId, content: `📄 《${goal.title}》已完成${w.totalScore != null ? `（评分 ${w.totalScore}）` : ''}。${w.conclusion ?? ''}`, createdAt: now() },
       at: now(),
     });
     await refreshProject(projectId);

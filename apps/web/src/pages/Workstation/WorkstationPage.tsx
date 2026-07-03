@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -6,19 +6,15 @@ import {
   Building2,
   MessagesSquare,
   LayoutDashboard,
-  MoreVertical,
   Loader2,
   Moon,
   PanelLeftOpen,
   PanelRightOpen,
   Sun,
-  PencilLine,
-  Trash2,
 } from 'lucide-react';
 import type { Report } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { useUiStore } from '@/store/uiStore';
-import { useProjectsStore } from '@/store/projectsStore';
 import { SourcesPanel } from './SourcesPanel';
 import { AnalysisStage } from './AnalysisStage';
 import { StudioPanel } from './StudioPanel';
@@ -41,11 +37,7 @@ export function WorkstationPage() {
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [leftWidth, setLeftWidth] = useState(256);
   const [rightWidth, setRightWidth] = useState(288);
-  const [analysisMode, setAnalysisMode] = useState<'overview' | 'office' | 'chat'>('overview');
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const deleteProject = useProjectsStore((s) => s.delete);
-  const renameProject = useWorkstationStore((s) => s.renameProject);
+  const [analysisMode, setAnalysisMode] = useState<'overview' | 'office' | 'chat'>('chat');
 
   useEffect(() => {
     if (projectId) void enter(projectId);
@@ -56,14 +48,6 @@ export function WorkstationPage() {
   useEffect(() => {
     if (researchPhase !== 'idle') setAnalysisMode('chat');
   }, [researchPhase]);
-
-  useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, []);
 
   const startSidebarResize = (side: 'left' | 'right', event: ReactMouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -156,17 +140,6 @@ export function WorkstationPage() {
                 总览
               </button>
               <button
-                onClick={() => setAnalysisMode('office')}
-                className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition-all ${
-                  analysisMode === 'office'
-                    ? 'ios26-segment-active'
-                    : 'text-neutral-500 hover:text-neutral-900'
-                }`}
-              >
-                <Building2 size={14} />
-                办公室
-              </button>
-              <button
                 onClick={() => setAnalysisMode('chat')}
                 className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition-all ${
                   analysisMode === 'chat'
@@ -176,6 +149,17 @@ export function WorkstationPage() {
               >
                 <MessagesSquare size={14} />
                 聊天
+              </button>
+              <button
+                onClick={() => setAnalysisMode('office')}
+                className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition-all ${
+                  analysisMode === 'office'
+                    ? 'ios26-segment-active'
+                    : 'text-neutral-500 hover:text-neutral-900'
+                }`}
+              >
+                <Building2 size={14} />
+                办公室
               </button>
             </div>
           </div>
@@ -202,51 +186,6 @@ export function WorkstationPage() {
             >
               {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
             </button>
-            <div className="relative" ref={menuRef}>
-              <button
-                type="button"
-                onClick={() => setMenuOpen((v) => !v)}
-                title="更多操作"
-                aria-label="更多操作"
-                aria-expanded={menuOpen}
-                className="ios26-icon-button rounded-[11px] p-1.5"
-              >
-                <MoreVertical size={15} />
-              </button>
-              {menuOpen && (
-                <div
-                  className="ios26-menu fixed right-4 top-[72px] z-50 w-32 overflow-hidden rounded-[14px] py-1"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      const next = prompt('重命名项目', project.name)?.trim();
-                      if (next && next !== project.name) void renameProject(next);
-                    }}
-                    className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold text-neutral-700 hover:bg-black/[0.04]"
-                  >
-                    <PencilLine size={14} className="text-neutral-400" />
-                    重命名
-                  </button>
-                  <div className="my-1 border-t border-black/5" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      if (confirm(`确定要删除项目 ${project.name} 吗？此操作不可恢复。`)) {
-                        void deleteProject(project.id).then(() => navigate('/projects'));
-                      }
-                    }}
-                    className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold text-red-500 hover:bg-red-50"
-                  >
-                    <Trash2 size={14} />
-                    删除
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
         </div>
       </header>

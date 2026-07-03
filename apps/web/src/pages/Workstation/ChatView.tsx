@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { User as UserIcon, Sparkles } from 'lucide-react';
-import { AGENTS, type ChatMessage, type Report } from '@ainvestor/shared';
+import { AGENTS, parseConversationId, type ChatMessage, type Report } from '@ainvestor/shared';
 import { useWorkstationStore, type AgentCard } from '@/store/workstationStore';
 import { AgentWorkCard } from './AgentWorkCard';
-import { ResearchInlineCard } from './ResearchModal';
+import { ResearchInlineCard, DueDiligenceInlineCard } from './ResearchModal';
 import { agentAvatar } from '@/lib/avatar';
 import { Markdown } from '@/components/Markdown';
 
 interface MessageBubbleProps {
   msg: ChatMessage;
+  /** 可选小标签（如专家 Tab 里标注「团队」来源） */
+  tag?: string;
 }
 
 const stripEnglishRole = (value: string) => value.split('（')[0];
 
-function MessageBubble({ msg }: MessageBubbleProps) {
+export function MessageBubble({ msg, tag }: MessageBubbleProps) {
   if (msg.authorType === 'user') {
     return (
       <div className="flex justify-end gap-2.5">
@@ -61,6 +63,11 @@ function MessageBubble({ msg }: MessageBubbleProps) {
             <span className="inline-flex items-center rounded-[9px] border border-black/10 px-2 py-0.5 text-[10px] font-medium text-neutral-500">
               {stripEnglishRole(agent.roleCh)}
             </span>
+            {tag && (
+              <span className="inline-flex items-center rounded-[8px] bg-black/[0.06] px-1.5 py-0.5 text-[9px] font-bold text-neutral-500 dark:bg-white/10 dark:text-neutral-300">
+                {tag}
+              </span>
+            )}
           </div>
         )}
         <div className="ios26-card-subtle rounded-[16px] rounded-tl-[5px] px-3.5 py-2.5 text-sm leading-relaxed">
@@ -87,9 +94,17 @@ type ChatItem =
 export function ChatView({ onOpenReport }: Props) {
   const teamChat = useWorkstationStore((s) => s.teamChat);
   const agentCards = useWorkstationStore((s) => s.agentCards);
-  const researchActive = useWorkstationStore((s) => s.research.phase !== 'idle');
+  const projectId = useWorkstationStore((s) => s.projectId);
+  const researchConv = useWorkstationStore((s) => s.research.conversationId);
+  const researchPhase = useWorkstationStore((s) => s.research.phase);
   const researchFeedLen = useWorkstationStore((s) => s.research.feed.length);
+  const ddActive = useWorkstationStore((s) => s.dd.phase !== 'idle');
+  const ddThinkingLen = useWorkstationStore((s) => s.dd.thinking.length);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // 研究卡是否属于团队会话（否则归到某专家 Tab，由 ExpertChatView 渲染）
+  const researchActive =
+    researchPhase !== 'idle' && (!researchConv || parseConversationId(projectId ?? '', researchConv).kind === 'team');
 
   const items = useMemo(() => {
     const msgs: ChatItem[] = teamChat.map((m) => ({
@@ -109,12 +124,12 @@ export function ChatView({ onOpenReport }: Props) {
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [items.length, researchActive, researchFeedLen]);
+  }, [items.length, researchActive, researchFeedLen, ddActive, ddThinkingLen]);
 
   return (
     <div className="flex h-full flex-col">
       <div ref={scrollRef} className="h-full space-y-4 overflow-y-auto custom-scrollbar p-6">
-        {items.length === 0 && !researchActive ? (
+        {items.length === 0 && !researchActive && !ddActive ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-neutral-400">
             <Sparkles size={28} className="mb-3 text-neutral-300" />
             <p className="text-sm font-medium">投资团队已就位</p>
@@ -135,7 +150,8 @@ export function ChatView({ onOpenReport }: Props) {
                 />
               ),
             )}
-            <ResearchInlineCard />
+            {researchActive && <ResearchInlineCard />}
+            <DueDiligenceInlineCard />
           </>
         )}
       </div>

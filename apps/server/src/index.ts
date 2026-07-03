@@ -9,6 +9,8 @@ import projectRoutes from './http/projects.routes';
 import runRoutes from './http/runs.routes';
 import commandRoutes from './http/commands.routes';
 import settingsRoutes from './http/settings.routes';
+import kbRoutes from './http/kb.routes';
+import adminRoutes from './http/admin.routes';
 import { reloadModel } from './runtime/orchestrator';
 import { attachWs } from './ws/gateway';
 
@@ -57,6 +59,8 @@ app.route('/api', projectRoutes);
 app.route('/api', runRoutes);
 app.route('/api', commandRoutes);
 app.route('/api/settings', settingsRoutes);
+app.route('/api/kb', kbRoutes);
+app.route('/api/admin', adminRoutes);
 
 function pickString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';

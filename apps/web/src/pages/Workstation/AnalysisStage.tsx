@@ -1,10 +1,9 @@
 import { useEffect } from 'react';
-import { type Report } from '@ainvestor/shared';
+import { AGENTS, type Report } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { OfficeView } from './OfficeView';
-import { ChatView } from './ChatView';
+import { ChatPane } from './ChatPane';
 import { DocView } from './DocView';
-import { AgentInspector } from './AgentInspector';
 import { ChatComposer } from './ChatComposer';
 import { OverviewView } from './OverviewView';
 
@@ -20,6 +19,7 @@ interface Props {
 
 export function AnalysisStage({ openReport, onCloseReport, onOpenReport, mode, onModeChange }: Props) {
   const sendTeamMessage = useWorkstationStore((s) => s.sendTeamMessage);
+  const sendPrivateMessage = useWorkstationStore((s) => s.sendPrivateMessage);
   const focusedAgentId = useWorkstationStore((s) => s.focusedAgentId);
   const runStatus = useWorkstationStore((s) => s.run?.status);
 
@@ -27,6 +27,9 @@ export function AnalysisStage({ openReport, onCloseReport, onOpenReport, mode, o
   useEffect(() => {
     if (runStatus === 'running') onModeChange('chat');
   }, [runStatus, onModeChange]);
+
+  // 私聊 Tab 激活（聊天视图 + 聚焦某专家）→ 命令栏发私聊；否则发团队
+  const privateActive = mode === 'chat' && !!focusedAgentId;
 
   return (
     <div className="relative flex flex-1 flex-col overflow-hidden">
@@ -39,23 +42,30 @@ export function AnalysisStage({ openReport, onCloseReport, onOpenReport, mode, o
         ) : mode === 'office' ? (
           <OfficeView onOpenConversation={() => onModeChange('chat')} />
         ) : (
-          <ChatView onOpenReport={onOpenReport} />
+          <ChatPane onOpenReport={onOpenReport} />
         )}
-        {/* 专家私聊侧滑面板（独立上下文） */}
-        {!openReport && focusedAgentId && mode !== 'overview' && <AgentInspector agentId={focusedAgentId} />}
       </div>
 
       {/* 命令栏（总览页不显示，避免与总览操作冲突） */}
       {!openReport && mode !== 'overview' && (
         <div className="px-4 py-3">
-          <ChatComposer
-            enableMentions
-            placeholder="告诉投资总监你的分析重点（@ 可指定专家，回形针引用资料/报告）…"
-            onSend={(text, mentions, refs) => {
-              void sendTeamMessage(text, mentions, refs);
-              onModeChange('chat');
-            }}
-          />
+          {privateActive && focusedAgentId ? (
+            <ChatComposer
+              key={focusedAgentId}
+              placeholder={`问 ${AGENTS[focusedAgentId]?.nickname ?? '专家'} 点什么（回形针可引用资料/报告）…`}
+              onSend={(text, _mentions, refs) => void sendPrivateMessage(focusedAgentId, text, refs)}
+            />
+          ) : (
+            <ChatComposer
+              key="team"
+              enableMentions
+              placeholder="告诉投资总监你的分析重点（@ 可指定专家，回形针引用资料/报告）…"
+              onSend={(text, mentions, refs) => {
+                void sendTeamMessage(text, mentions, refs);
+                onModeChange('chat');
+              }}
+            />
+          )}
         </div>
       )}
     </div>

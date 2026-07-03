@@ -11,7 +11,7 @@ import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
-import type { Document, RadarPoint } from '@ainvestor/shared';
+import type { Document, RadarPoint, ProjectOverview, OverviewModuleKey } from '@ainvestor/shared';
 
 // pptxgenjs 在 tsx/ESM 下默认导出可能是 namespace，取真正的构造函数
 const PptxCtor = (PptxGenJS as unknown as { default?: typeof PptxGenJS }).default ?? PptxGenJS;
@@ -309,6 +309,64 @@ async function renderPptx(docs: Document[], projectName: string): Promise<Buffer
   }
   const out = await pptx.write({ outputType: 'nodebuffer' });
   return out as Buffer;
+}
+
+// ─── 背景调查总览 → 可导出文档 ────────────────────────────────────────────────
+// 模块 + 字段标签（与前端 OverviewView 的 MODULES 保持一致）
+const OV_MODULES: { key: OverviewModuleKey; label: string; fields: { id: string; label: string }[] }[] = [
+  { key: 'positioning', label: '定位', fields: [{ id: 'oneLiner', label: '一句话定位' }, { id: 'sector', label: '赛道' }, { id: 'stage', label: '阶段' }, { id: 'location', label: '地点' }] },
+  { key: 'team', label: '团队', fields: [{ id: 'members', label: '核心成员' }, { id: 'size', label: '团队规模' }, { id: 'equity', label: '股权结构' }] },
+  { key: 'product', label: '产品与技术', fields: [{ id: 'form', label: '产品形态' }, { id: 'rdStage', label: '研发阶段' }, { id: 'moat', label: '技术壁垒' }, { id: 'ip', label: '知识产权' }] },
+  { key: 'market', label: '市场', fields: [{ id: 'size', label: '市场规模' }, { id: 'growth', label: '增长率' }, { id: 'customer', label: '目标客户' }, { id: 'policy', label: '政策趋势' }] },
+  { key: 'competition', label: '竞争', fields: [{ id: 'competitors', label: '主要竞品' }, { id: 'diff', label: '差异化' }, { id: 'landscape', label: '格局判断' }] },
+  { key: 'businessModel', label: '商业模式', fields: [{ id: 'revenue', label: '收入来源' }, { id: 'customerType', label: '客户类型' }, { id: 'unitEcon', label: '单位经济' }] },
+  { key: 'traction', label: '牵引/进展', fields: [{ id: 'revenueHist', label: '历史营收' }, { id: 'keyCustomers', label: '关键客户' }, { id: 'milestones', label: '里程碑' }, { id: 'scale', label: '规模指标' }] },
+  { key: 'financials', label: '财务', fields: [{ id: 'histFin', label: '历史财务' }, { id: 'forecast', label: '财务预测' }, { id: 'grossMargin', label: '毛利率' }] },
+  { key: 'funding', label: '融资诉求', fields: [{ id: 'round', label: '本轮' }, { id: 'use', label: '资金用途' }, { id: 'history', label: '历史轮次' }] },
+  { key: 'risk', label: '风险', fields: [{ id: 'risks', label: '风险点' }] },
+];
+const OV_STATUS: Record<string, string> = { verify: '印证', conflict: '矛盾', gap: '缺口', bp: '仅BP', ext: '外部补充' };
+const cell = (s?: string) => (s ?? '').replace(/\s+/g, ' ').replace(/\|/g, '/').trim() || '—';
+
+/** 把背景调查总览渲染成一个可导出的 Document（复用统一导出管线） */
+export function overviewToDocument(overview: ProjectOverview, projectName: string): Document {
+  const lines: string[] = [`> 档案完整度 ${overview.completeness}%`];
+  for (const m of OV_MODULES) {
+    const mod = overview.modules[m.key];
+    if (!mod) continue;
+    const rows: string[] = [];
+    for (const f of m.fields) {
+      const fd = mod.fields?.[f.id];
+      if (!fd) continue;
+      const bp = fd.bp?.value ?? '';
+      const ext = fd.ext?.value ?? '';
+      if (!bp && !ext) continue;
+      rows.push(`| ${f.label} | ${cell(bp)} | ${cell(ext)} | ${OV_STATUS[fd.status] ?? fd.status} |`);
+    }
+    if (!rows.length && !mod.background?.text) continue;
+    lines.push(`\n## ${m.label}`);
+    if (rows.length) {
+      lines.push('| 字段 | BP | 外部核验 | 对账 |', '| --- | --- | --- | --- |', ...rows);
+    }
+    if (mod.background?.text) lines.push(`\n**行业背景**：${mod.background.text}`);
+    if (mod.references?.length) {
+      lines.push('\n参考来源：');
+      for (const r of mod.references) lines.push(`- [${r.n}] ${r.title}${r.site ? `（${r.site}）` : ''} ${r.url}`);
+    }
+  }
+  const now = new Date().toISOString();
+  return {
+    id: `overview_${projectName}`,
+    projectId: '',
+    runId: '',
+    agentId: 'investment_director',
+    kind: 'report',
+    title: '背景调查报告',
+    markdown: lines.join('\n'),
+    status: 'ready',
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 // ─── 对外统一入口 ─────────────────────────────────────────────────────────────

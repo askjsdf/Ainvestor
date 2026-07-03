@@ -7,6 +7,7 @@ import { eq, and, gt, asc, desc, max } from 'drizzle-orm';
 import type { AgentEvent, EventHandler, Unsubscribe } from '@ainvestor/shared';
 import { db, schema } from '../db';
 import { uid } from '../lib';
+import { chargeForReport } from '../billing';
 
 type Stamped = AgentEvent & { seq: number };
 
@@ -113,6 +114,8 @@ class EventHub {
         break;
       case 'agent.output': {
         const r = e.report;
+        // 计费：报告落库变 ready 即扣 5（按 reportId 幂等，一份只扣一次；失败不会到这里）
+        if (r.status === 'ready') void chargeForReport(r.projectId, r.id, r.title);
         const kind = r.kind ?? 'report';
         const [existing] = await db
           .select({ id: schema.reports.id })

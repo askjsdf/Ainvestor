@@ -71,6 +71,13 @@ export class RealClient implements AInvestorClient {
       const ok = await this.tryRefresh();
       if (ok) return this.req<T>(path, init, false);
     }
+    // 积分不足：全局提示（各处动作多为 fire-and-forget，这里是唯一choke point）
+    if (res.status === 402) {
+      let msg = '积分不足，请联系客服充值';
+      try { msg = (await res.json())?.error || msg; } catch { /* ignore */ }
+      if (typeof window !== 'undefined') window.alert(msg);
+      throw new Error('402 NO_CREDITS');
+    }
     if (!res.ok) throw new Error(`${res.status} ${path}`);
     const text = await res.text();
     return (text ? JSON.parse(text) : null) as T;
@@ -168,6 +175,10 @@ export class RealClient implements AInvestorClient {
     return res.json();
   }
 
+  async deleteSource(projectId: string, sourceId: string) {
+    await this.req<void>(`/api/projects/${projectId}/sources/${sourceId}`, { method: 'DELETE' });
+  }
+
   async getSourceFileUrl(projectId: string, sourceId: string) {
     const res = await fetch(`${this.base}/api/projects/${projectId}/sources/${sourceId}/raw`, {
       headers: { Authorization: `Bearer ${this.access}` },
@@ -250,6 +261,9 @@ export class RealClient implements AInvestorClient {
   async exportBundle(projectId: string, format: 'word' | 'pdf' | 'ppt') {
     await this.downloadUrl(`/api/projects/${projectId}/export?format=${format}`);
   }
+  async exportOverview(projectId: string, format: 'word' | 'pdf' | 'ppt') {
+    await this.downloadUrl(`/api/projects/${projectId}/overview/export?format=${format}`);
+  }
 
   listBlockers(projectId: string) {
     return this.req<Blocker[]>(`/api/projects/${projectId}/blockers`);
@@ -276,6 +290,21 @@ export class RealClient implements AInvestorClient {
   async replanResearch(projectId: string, note?: string) {
     await this.req(`/api/projects/${projectId}/research/plan`, { method: 'POST', body: JSON.stringify({ note }) });
   }
+  async confirmDueDiligence(projectId: string, plans: { agentId: AgentId; plan: ResearchPlanInput }[]) {
+    await this.req(`/api/projects/${projectId}/duediligence/confirm`, { method: 'POST', body: JSON.stringify({ plans }) });
+  }
+  async replanDueDiligence(projectId: string, note?: string) {
+    await this.req(`/api/projects/${projectId}/duediligence/replan`, { method: 'POST', body: JSON.stringify({ note }) });
+  }
+  async redoDueDiligenceExpert(projectId: string, agentId: AgentId) {
+    await this.req(`/api/projects/${projectId}/duediligence/redo/${agentId}`, { method: 'POST' });
+  }
+  async startFullPipeline(projectId: string) {
+    await this.req(`/api/projects/${projectId}/pipeline/full`, { method: 'POST' });
+  }
+  async stopFullPipeline(projectId: string) {
+    await this.req(`/api/projects/${projectId}/pipeline/stop`, { method: 'POST' });
+  }
   async sendTeamMessage(projectId: string, text: string, mentions?: AgentId[], refs?: MessageRefs) {
     await this.req(`/api/projects/${projectId}/team/messages`, {
       method: 'POST',
@@ -295,11 +324,23 @@ export class RealClient implements AInvestorClient {
     });
   }
 
-  async updateProfile(name: string): Promise<User> {
-    const r = await this.req<{ user: User }>('/api/settings/profile', { method: 'PUT', body: JSON.stringify({ name }) });
+  getProfile() {
+    return this.req<{ name: string; email: string; role: string; avatar: string; orgName: string }>('/api/settings/profile');
+  }
+
+  async updateProfile(input: { name: string; orgName?: string; avatar?: string }): Promise<User> {
+    const r = await this.req<{ user: User }>('/api/settings/profile', { method: 'PUT', body: JSON.stringify(input) });
     this.user = r.user;
     localStorage.setItem(USER_KEY, JSON.stringify(r.user));
     return r.user;
+  }
+
+  async changePassword(oldPassword: string, newPassword: string): Promise<void> {
+    await this.req('/api/settings/password', { method: 'PUT', body: JSON.stringify({ oldPassword, newPassword }) });
+  }
+
+  getCredits() {
+    return this.req<import('../client').CreditsData>('/api/settings/credits');
   }
 
   async getModelConfig(): Promise<ModelConfig> {
@@ -317,6 +358,10 @@ export class RealClient implements AInvestorClient {
         baseUrl: input.baseUrl || input.baseURL || '',
       }),
     });
+  }
+
+  getKnowledgeBase() {
+    return this.req<import('../client').KbData>('/api/kb');
   }
 
   subscribe(projectId: string, handler: EventHandler): Unsubscribe {

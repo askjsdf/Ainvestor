@@ -13,7 +13,7 @@ import type {
   AgentId,
   Unsubscribe,
 } from '@ainvestor/shared';
-import { AGENT_LIST, parseConversationId } from '@ainvestor/shared';
+import { AGENT_LIST, DUE_DILIGENCE_SUBSTEPS, parseConversationId } from '@ainvestor/shared';
 import { client } from '@/services';
 import type { MessageRefs } from '@/services/client';
 
@@ -23,6 +23,13 @@ function initialRuntimes(): Record<string, AgentRuntime> {
     map[a.id] = { agentId: a.id, status: 'idle', latestOutput: '待命', progress: 0 };
   }
   return map;
+}
+
+/** 一份研究计划的数据（计划卡内容） */
+export interface DDPlanData {
+  title: string;
+  steps: { id: number; dimension?: string; question?: string; why?: string }[];
+  sources: string[];
 }
 
 /** 聊天流中的 Agent 工作卡片状态（团队群聊专用） */
@@ -64,11 +71,27 @@ interface WorkstationState {
     phase: 'idle' | 'planning' | 'plan' | 'running';
     agentId: AgentId | null;
     title: string;
+    /** 所属会话：null/团队=综合对话 Tab；private=某专家私聊 Tab。据此把研究卡归位 */
+    conversationId: string | null;
     plan: { title: string; steps: { id: number; dimension?: string; question: string; why?: string }[]; sources: string[] } | null;
     feed: { kind: string; text: string; at: string }[];
     /** Gemini 式思考块（实时） */
     thinking: { title: string; text: string; sources: { title: string; url: string; site?: string }[] }[];
   };
+  /** 深度尽调「5 Tab 计划卡」态（瞬态） */
+  dd: {
+    phase: 'idle' | 'planning' | 'plan' | 'running';
+    title: string;
+    plans: { agentId: AgentId; title: string; plan: DDPlanData }[];
+    /** 执行期：当前正在跑的专家（用于「只显示当前这一位」思考流） */
+    runningAgentId: AgentId | null;
+    /** 当前专家的 Gemini 式思考块（切专家时清空） */
+    thinking: { title: string; text: string; sources: { title: string; url: string; site?: string }[] }[];
+    /** 当前专家的实时进度动作 */
+    feed: { kind: string; text: string; at: string }[];
+  };
+  /** 一键全流程：是否正在自动推进（禁用单阶段操作） */
+  autoPipeline: boolean;
 
   enter: (projectId: string) => Promise<void>;
   leave: () => void;
@@ -91,12 +114,32 @@ interface WorkstationState {
   replanResearch: (note?: string) => Promise<void>;
   /** Deep research：取消/关闭计划卡 */
   cancelResearch: () => void;
+  /** 深度尽调：开始（先出「5 Tab 计划卡」） */
+  startDueDiligence: () => Promise<void>;
+  /** 深度尽调：本地更新某 Tab 的计划步骤（内联编辑） */
+  setDueDiligencePlan: (agentId: AgentId, plan: DDPlanData) => void;
+  /** 深度尽调：确认 5 份计划 → 顺序执行 */
+  confirmDueDiligence: () => Promise<void>;
+  /** 深度尽调：带调整意见重新规划 */
+  replanDueDiligence: (note?: string) => Promise<void>;
+  /** 深度尽调：取消/关闭计划卡 */
+  cancelDueDiligence: () => void;
+  /** 深度尽调：单独重做某一位专家 */
+  redoDueDiligenceExpert: (agentId: AgentId) => Promise<void>;
+  /** 一键全流程：从当前阶段起自动跑到最后 */
+  startFullPipeline: () => Promise<void>;
+  /** 一键全流程：停止 */
+  stopFullPipeline: () => Promise<void>;
   /** 团队群聊发言（可 @ 专家；无 @ 默认给总监；refs=引用的文件） */
   sendTeamMessage: (text: string, mentions?: AgentId[], refs?: MessageRefs) => Promise<void>;
   /** 私聊某专家 */
   sendPrivateMessage: (agentId: AgentId, text: string, refs?: MessageRefs) => Promise<void>;
   resolveBlocker: (blockerId: string) => Promise<void>;
   uploadSource: (file: File) => Promise<void>;
+  /** 批量上传多份资料（逐个顺序上传，返回失败的文件名列表） */
+  uploadSources: (files: File[]) => Promise<string[]>;
+  /** 删除单份资料（成功后本地移除） */
+  deleteSource: (sourceId: string) => Promise<void>;
   /** 重命名当前项目（同步更新顶栏标题） */
   renameProject: (name: string) => Promise<void>;
   /** 打开/关闭某专家私聊面板（null=关闭） */
@@ -137,7 +180,9 @@ export const useWorkstationStore = create<WorkstationState>()(
     agentCards: [],
     loading: false,
     overviewProgress: { feed: [], phase: {} },
-    research: { phase: 'idle', agentId: null, title: '', plan: null, feed: [], thinking: [] },
+    research: { phase: 'idle', agentId: null, title: '', conversationId: null, plan: null, feed: [], thinking: [] },
+    dd: { phase: 'idle', title: '', plans: [], runningAgentId: null, thinking: [], feed: [] },
+    autoPipeline: false,
 
     enter: async (projectId) => {
       unsub?.();
@@ -155,6 +200,8 @@ export const useWorkstationStore = create<WorkstationState>()(
         s.privateChats = {};
         s.focusedAgentId = null;
         s.agentCards = [];
+        s.dd = { phase: 'idle', title: '', plans: [], runningAgentId: null, thinking: [], feed: [] };
+        s.autoPipeline = false;
       });
 
       const [project, sources, run, reports, deliverables, blockers, chat] = await Promise.all([
@@ -229,7 +276,7 @@ export const useWorkstationStore = create<WorkstationState>()(
     startResearch: async (stageId) => {
       const pid = get().projectId;
       if (!pid) return;
-      set((s) => { s.research = { phase: 'planning', agentId: null, title: '', plan: null, feed: [], thinking: [] }; });
+      set((s) => { s.research = { phase: 'planning', agentId: null, title: '', conversationId: null, plan: null, feed: [], thinking: [] }; });
       await client.startWorkflow(pid, stageId);
     },
 
@@ -252,7 +299,67 @@ export const useWorkstationStore = create<WorkstationState>()(
     },
 
     cancelResearch: () =>
-      set((s) => { s.research = { phase: 'idle', agentId: null, title: '', plan: null, feed: [], thinking: [] }; }),
+      set((s) => { s.research = { phase: 'idle', agentId: null, title: '', conversationId: null, plan: null, feed: [], thinking: [] }; }),
+
+    startDueDiligence: async () => {
+      const pid = get().projectId;
+      if (!pid) return;
+      set((s) => { s.dd = { phase: 'planning', title: '深度尽调', plans: [], runningAgentId: null, thinking: [], feed: [] }; });
+      await client.startWorkflow(pid, 'due_diligence');
+    },
+
+    setDueDiligencePlan: (agentId, plan) =>
+      set((s) => {
+        const t = s.dd.plans.find((p) => p.agentId === agentId);
+        if (t) t.plan = plan;
+      }),
+
+    confirmDueDiligence: async () => {
+      const pid = get().projectId;
+      const plans = get().dd.plans;
+      if (!pid || !plans.length) return;
+      set((s) => { s.dd.phase = 'running'; s.dd.runningAgentId = null; s.dd.thinking = []; s.dd.feed = []; });
+      await client.confirmDueDiligence(
+        pid,
+        plans.map((p) => ({
+          agentId: p.agentId,
+          plan: {
+            title: p.plan.title,
+            steps: p.plan.steps
+              .filter((st) => st.question && st.question.trim())
+              .map((st) => ({ id: st.id, dimension: st.dimension, question: st.question as string, why: st.why })),
+            sources: p.plan.sources,
+          },
+        })),
+      );
+    },
+
+    replanDueDiligence: async (note) => {
+      const pid = get().projectId;
+      if (!pid) return;
+      set((s) => { s.dd.phase = 'planning'; });
+      await client.replanDueDiligence(pid, note);
+    },
+
+    cancelDueDiligence: () =>
+      set((s) => { s.dd = { phase: 'idle', title: '', plans: [], runningAgentId: null, thinking: [], feed: [] }; }),
+
+    redoDueDiligenceExpert: async (agentId) => {
+      const pid = get().projectId;
+      if (pid) await client.redoDueDiligenceExpert(pid, agentId);
+    },
+
+    startFullPipeline: async () => {
+      const pid = get().projectId;
+      if (!pid) return;
+      set((s) => { s.autoPipeline = true; });
+      await client.startFullPipeline(pid);
+    },
+
+    stopFullPipeline: async () => {
+      const pid = get().projectId;
+      if (pid) await client.stopFullPipeline(pid);
+    },
 
     sendTeamMessage: async (text, mentions, refs) => {
       const pid = get().projectId;
@@ -287,6 +394,31 @@ export const useWorkstationStore = create<WorkstationState>()(
       });
     },
 
+    uploadSources: async (files: File[]) => {
+      const pid = get().projectId;
+      if (!pid) return [];
+      const failed: string[] = [];
+      // 顺序上传：避免并发冲击解析/视觉 API，也保证列表按上传顺序追加
+      for (const file of files) {
+        try {
+          const s = await client.uploadSource(pid, file);
+          set((st) => { st.sources.push(s); });
+        } catch {
+          failed.push(file.name);
+        }
+      }
+      return failed;
+    },
+
+    deleteSource: async (sourceId: string) => {
+      const pid = get().projectId;
+      if (!pid) return;
+      await client.deleteSource(pid, sourceId);
+      set((st) => {
+        st.sources = st.sources.filter((s) => s.id !== sourceId);
+      });
+    },
+
     setFocusedAgent: (id) =>
       set((s) => {
         s.focusedAgentId = id;
@@ -305,12 +437,40 @@ export const useWorkstationStore = create<WorkstationState>()(
         void get().refreshProjectMeta();
         return;
       }
+      // 深度尽调：5 份计划就绪 → 展示「5 Tab 计划卡」
+      if (e.type === 'dd.plan') {
+        set((s) => {
+          s.dd.phase = 'plan';
+          s.dd.title = e.title;
+          s.dd.runningAgentId = null;
+          s.dd.thinking = [];
+          s.dd.feed = [];
+          s.dd.plans = e.plans.map((p) => ({
+            agentId: p.agentId,
+            title: p.title,
+            plan: {
+              title: p.plan.title,
+              steps: p.plan.steps.map((st) => ({ id: st.id, dimension: st.dimension, question: st.question, why: st.why })),
+              sources: p.plan.sources,
+            },
+          }));
+        });
+        return;
+      }
+      // 一键全流程：自动驾驶状态
+      if (e.type === 'pipeline.auto') {
+        set((s) => {
+          s.autoPipeline = e.status === 'started' || e.status === 'stage';
+        });
+        return;
+      }
       // Deep research：计划就绪 → 展示计划卡
       if (e.type === 'research.plan') {
         set((s) => {
           s.research.phase = 'plan';
           s.research.agentId = e.agentId;
           s.research.title = e.title;
+          s.research.conversationId = e.conversationId ?? null;
           s.research.plan = e.plan;
           s.research.feed = [];
           s.research.thinking = [];
@@ -320,19 +480,44 @@ export const useWorkstationStore = create<WorkstationState>()(
       // Deep research：思考块（Gemini 式）实时到达
       if (e.type === 'research.thinking') {
         set((s) => {
-          if (s.research.phase === 'idle') return;
-          s.research.thinking.push(e.block);
+          // 单阶段深研：走 research 卡
+          if (s.research.phase !== 'idle') {
+            s.research.thinking.push(e.block);
+            return;
+          }
+          // 尽调执行：桥接到 dd 卡；只显示当前专家 → 切专家时清空
+          if (s.dd.phase === 'running') {
+            if (s.dd.runningAgentId !== e.agentId) {
+              s.dd.runningAgentId = e.agentId;
+              s.dd.thinking = [];
+              s.dd.feed = [];
+            }
+            s.dd.thinking.push(e.block);
+          }
         });
         return;
       }
       // Deep research：执行期实时动作（连续相同文本去重，规避 dev 重连 replay 造成的重复）
       if (e.type === 'research.progress') {
         set((s) => {
-          if (s.research.phase === 'idle') return;
-          const last = s.research.feed[s.research.feed.length - 1];
-          if (last && last.text === e.step.text && last.kind === e.step.kind) return;
-          s.research.feed.push({ kind: e.step.kind, text: e.step.text, at: e.step.at });
-          if (s.research.feed.length > 80) s.research.feed.splice(0, s.research.feed.length - 80);
+          if (s.research.phase !== 'idle') {
+            const last = s.research.feed[s.research.feed.length - 1];
+            if (last && last.text === e.step.text && last.kind === e.step.kind) return;
+            s.research.feed.push({ kind: e.step.kind, text: e.step.text, at: e.step.at });
+            if (s.research.feed.length > 80) s.research.feed.splice(0, s.research.feed.length - 80);
+            return;
+          }
+          if (s.dd.phase === 'running') {
+            if (s.dd.runningAgentId !== e.agentId) {
+              s.dd.runningAgentId = e.agentId;
+              s.dd.thinking = [];
+              s.dd.feed = [];
+            }
+            const last = s.dd.feed[s.dd.feed.length - 1];
+            if (last && last.text === e.step.text && last.kind === e.step.kind) return;
+            s.dd.feed.push({ kind: e.step.kind, text: e.step.text, at: e.step.at });
+            if (s.dd.feed.length > 80) s.dd.feed.splice(0, s.dd.feed.length - 80);
+          }
         });
         return;
       }
@@ -399,13 +584,20 @@ export const useWorkstationStore = create<WorkstationState>()(
             if (idx >= 0) s.reports[idx] = e.report;
             else s.reports.push(e.report);
             const report = e.report;
+            // 深度尽调：5 位专家全部出稿 → 关闭 DD 执行态
+            if (s.dd.phase === 'running' && report.status === 'ready') {
+              const allDone = DUE_DILIGENCE_SUBSTEPS.every((sub) =>
+                s.reports.some((r) => r.agentId === sub.agentId && (r.kind ?? 'report') === 'report' && r.status === 'ready' && (r.isLatest ?? true)),
+              );
+              if (allDone) s.dd = { phase: 'idle', title: '', plans: [], runningAgentId: null, thinking: [], feed: [] };
+            }
             // deep research 报告完成 → 关闭计划卡/进度弹窗
             if (
               s.research.phase === 'running' &&
               report.agentId === s.research.agentId &&
               report.status === 'ready'
             ) {
-              s.research = { phase: 'idle', agentId: null, title: '', plan: null, feed: [], thinking: [] };
+              s.research = { phase: 'idle', agentId: null, title: '', conversationId: null, plan: null, feed: [], thinking: [] };
             }
             // 新版本到达 → 同 lineage 的旧版本标记为非最新（与后端一致，避免刷新前重复显示）
             if (report.lineageId && report.status === 'ready') {
@@ -423,7 +615,10 @@ export const useWorkstationStore = create<WorkstationState>()(
               (c) => c.agentId === report.agentId && c.status === 'working',
             );
             // deep research 阶段已有实时计划/进度卡 → 不再建"假撰写进度"工作卡（避免重复）
-            const coveredByResearchCard = s.research.phase === 'running' && report.agentId === s.research.agentId;
+            // 尽调执行期同理：5 位专家的进度由 dd 卡的思考流呈现，不建假工作卡
+            const coveredByResearchCard =
+              (s.research.phase === 'running' && report.agentId === s.research.agentId) ||
+              (s.dd.phase === 'running' && DUE_DILIGENCE_SUBSTEPS.some((sub) => sub.agentId === report.agentId));
             if (report.status === 'streaming' || report.status === 'draft') {
               // 报告开始 → 建一张工作卡（每个 agent 同时只有一张）
               if (workingIdx < 0 && !coveredByResearchCard) {

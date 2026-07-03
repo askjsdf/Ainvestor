@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Settings,
   LogOut,
+  BookOpen,
 } from 'lucide-react';
 import { useUiStore } from '@/store/uiStore';
 import { useAppStore } from '@/store/appStore';
@@ -65,6 +66,15 @@ export function TopBar() {
       <div className="flex items-center gap-2">
         <button
           type="button"
+          onClick={() => navigate('/knowledge')}
+          title="投研知识库"
+          className="ios26-icon-button flex items-center gap-1.5 rounded-[8px] px-2.5 py-1.5 text-xs font-bold text-neutral-600"
+        >
+          <BookOpen size={16} />
+          <span className="hidden sm:inline">知识库</span>
+        </button>
+        <button
+          type="button"
           title={theme === 'dark' ? '切换亮色模式' : '切换暗色模式'}
           aria-label={theme === 'dark' ? '切换亮色模式' : '切换暗色模式'}
           aria-pressed={theme === 'dark'}
@@ -88,7 +98,7 @@ export function TopBar() {
             className="ios26-icon-button flex items-center gap-1 rounded-[10px] p-0.5"
           >
             <img
-              src={userAvatar(user?.name)}
+              src={userAvatar(user?.avatar)}
               className="h-8 w-8 rounded-full border border-black/10 bg-white object-cover"
             />
             <ChevronDown size={14} className="text-neutral-500" />

@@ -10,6 +10,9 @@ import { ingestSource } from '../storage/vision';
 import { refreshFactCard } from '../runtime/orchestrator';
 import { eventHub } from '../events/hub';
 import { config } from '../config';
+import { hasCredits } from '../billing';
+
+const NO_CREDITS = { error: '积分不足（余额少于 5），请联系客服充值', code: 'NO_CREDITS' } as const;
 
 const app = new Hono();
 app.use('*', requireAuth);
@@ -52,6 +55,7 @@ const createSchema = z.object({
 
 app.post('/projects', async (c) => {
   const { orgId, sub } = c.get('auth');
+  if (!(await hasCredits(orgId))) return c.json(NO_CREDITS, 402);
   const body = createSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
   const [u] = await db.select().from(schema.users).where(eq(schema.users.id, sub)).limit(1);
@@ -129,6 +133,7 @@ app.post('/projects/:id/sources', async (c) => {
   const { orgId } = c.get('auth');
   const pid = c.req.param('id');
   if (!(await getOwnedProject(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  if (!(await hasCredits(orgId))) return c.json(NO_CREDITS, 402);
   const id = uid('s_');
   const ct = c.req.header('Content-Type') ?? '';
 
@@ -180,6 +185,28 @@ const RAW_MIME: Record<string, string> = {
   txt: 'text/plain',
   md: 'text/markdown',
 };
+
+// 删除单份资料（删库 + 删存储 + 更新计数 + 重建档案卡）
+app.delete('/projects/:id/sources/:sid', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await getOwnedProject(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const sid = c.req.param('sid');
+  const [s] = await db
+    .select()
+    .from(schema.sources)
+    .where(and(eq(schema.sources.id, sid), eq(schema.sources.projectId, pid)))
+    .limit(1);
+  if (!s) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  if (s.storageKey) await storage.delete(s.storageKey);
+  await db.delete(schema.sources).where(eq(schema.sources.id, sid));
+  await db.update(schema.projects)
+    .set({ sourceCount: (await db.select().from(schema.sources).where(eq(schema.sources.projectId, pid))).length })
+    .where(eq(schema.projects.id, pid));
+  // 资料变了 → 异步重建档案卡（无剩余资料时 refreshFactCard 内部会早退）
+  void refreshFactCard(pid);
+  return c.json({ ok: true });
+});
 
 // 资料详情（含解析文本，供前端预览）
 app.get('/projects/:id/sources/:sid', async (c) => {

@@ -21,6 +21,8 @@ export function agentAvatar(seed: string, bg = 'ecfdf5,f1f5f9'): string {
   return `https://api.dicebear.com/9.x/notionists/svg?seed=${encodeURIComponent(seed)}&backgroundColor=${bg}`;
 }
 
-export function userAvatar(_seed?: string): string {
+/** 用户头像：优先用已上传的头像（dataURL / http URL），否则回退默认图 */
+export function userAvatar(avatar?: string): string {
+  if (avatar && (avatar.startsWith('data:image/') || avatar.startsWith('http'))) return avatar;
   return DEFAULT_USER_AVATAR;
 }

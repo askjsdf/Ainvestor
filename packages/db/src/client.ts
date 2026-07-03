@@ -20,8 +20,15 @@ export async function initSchema(pg: PGlite): Promise<void> {
   await pg.exec(`
     CREATE TABLE IF NOT EXISTS organizations (
       id text PRIMARY KEY, name text NOT NULL, type text NOT NULL DEFAULT 'VC',
+      credits integer NOT NULL DEFAULT 500,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE TABLE IF NOT EXISTS credit_ledger (
+      id text PRIMARY KEY, org_id text NOT NULL, delta integer NOT NULL, reason text NOT NULL,
+      report_id text, project_id text, balance_after integer NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS credit_ledger_org_idx ON credit_ledger(org_id);
     CREATE TABLE IF NOT EXISTS users (
       id text PRIMARY KEY, name text NOT NULL, email text NOT NULL UNIQUE,
       password_hash text NOT NULL, role text NOT NULL DEFAULT 'im',
@@ -128,6 +135,7 @@ export async function initSchema(pg: PGlite): Promise<void> {
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS fact_card text;
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS overview jsonb;
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS current_stage text;
+    ALTER TABLE organizations ADD COLUMN IF NOT EXISTS credits integer NOT NULL DEFAULT 500;
     CREATE INDEX IF NOT EXISTS chat_conversation_idx ON chat_messages(conversation_id);
     CREATE INDEX IF NOT EXISTS reports_lineage_idx ON reports(lineage_id);
   `);

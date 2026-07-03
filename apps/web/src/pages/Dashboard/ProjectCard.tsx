@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FileText, CheckCircle2, Trash2, MoreVertical, PencilLine } from 'lucide-react';
-import type { Project } from '@ainvestor/shared';
+import { normalizeStageId, stageTitle, type Project } from '@ainvestor/shared';
 import { RadarChart } from '@/components/RadarChart';
-import { STAGE_META, RISK_META } from '@/lib/projectMeta';
+import { RISK_META } from '@/lib/projectMeta';
 import { userAvatar } from '@/lib/avatar';
 import { useProjectsStore } from '@/store/projectsStore';
 
@@ -13,7 +13,7 @@ export function ProjectCard({ project }: { project: Project }) {
   const renameProject = useProjectsStore((s) => s.rename);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const stage = STAGE_META[project.stage];
+  const stageLabel = stageTitle(normalizeStageId(project.currentStage));
   const risk = RISK_META[project.riskLevel];
   const screeningScore = (project.aiConfidence / 10).toFixed(1);
   // 真初筛雷达：仅当存在且有非零评分时才渲染，否则显示空态
@@ -64,7 +64,7 @@ export function ProjectCard({ project }: { project: Project }) {
           <div className="mt-3 flex items-end gap-2.5">
             <span className="text-[34px] font-black leading-none tracking-normal text-black">{screeningScore}</span>
             <span className="pb-[2px] text-lg font-bold leading-none text-neutral-400">/10</span>
-            <span className="pb-[2px] text-base font-bold leading-none text-neutral-400">（项目初筛评分）</span>
+            <span className="pb-[2px] text-base font-bold leading-none text-neutral-400">（AI 综合评分）</span>
           </div>
           <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-neutral-500">
             {project.description}
@@ -88,7 +88,7 @@ export function ProjectCard({ project }: { project: Project }) {
       <div className="mt-3 border-t border-black/5 pt-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className={tagClass}>{stage.short}</span>
+            <span className={tagClass}>{stageLabel}</span>
             <span className={tagClass}>{risk.label}</span>
             <span className={tagClass}>
               <FileText size={12} className={tagIconClass} /> {project.sourceCount} 资料

@@ -13,7 +13,7 @@ import {
 import { requireAuth } from '../auth';
 import { storage } from '../storage';
 import { generateWord } from '../runtime/docgen';
-import { exportDocuments, type ExportFormat } from '../export';
+import { exportDocuments, overviewToDocument, type ExportFormat } from '../export';
 
 function pickFormat(s?: string): ExportFormat {
   return s === 'pdf' || s === 'ppt' ? s : 'word';
@@ -119,13 +119,15 @@ app.get('/projects/:id/documents/:docId/export', async (c) => {
   if (!r) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
   const [proj] = await db.select().from(schema.projects).where(eq(schema.projects.id, pid)).limit(1);
   const fmt = pickFormat(c.req.query('format'));
-  const { buffer, ext, mime } = await exportDocuments([toReportDTO(r)], fmt, proj?.name ?? '项目');
+  const name = proj?.name ?? '项目';
+  const { buffer, ext, mime } = await exportDocuments([toReportDTO(r)], fmt, name);
   c.header('Content-Type', mime);
-  c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${r.title}.${ext}`)}`);
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${name}-${r.title}.${ext}`)}`);
   return c.body(new Uint8Array(buffer));
 });
 
-// 统一导出：整套（全部最新 ready 文档）→ word/pdf/ppt
+// 统一导出：整套（背景调查 + 全部最新 ready 文档）→ word/pdf/ppt
 app.get('/projects/:id/export', async (c) => {
   const { orgId } = c.get('auth');
   const pid = c.req.param('id');
@@ -136,10 +138,35 @@ app.get('/projects/:id/export', async (c) => {
     .where(and(eq(schema.reports.projectId, pid), eq(schema.reports.status, 'ready'), eq(schema.reports.isLatest, true)))
     .orderBy(asc(schema.reports.createdAt));
   const [proj] = await db.select().from(schema.projects).where(eq(schema.projects.id, pid)).limit(1);
+  const name = proj?.name ?? '项目';
+  // 背景调查（若已有）作为整套的第一节
+  const docs = rows.map(toReportDTO);
+  const ov = proj?.overview;
+  if (ov && (ov.status === 'ready' || ov.status === 'partial')) docs.unshift(overviewToDocument(ov, name));
   const fmt = pickFormat(c.req.query('format'));
-  const { buffer, ext, mime } = await exportDocuments(rows.map(toReportDTO), fmt, proj?.name ?? '项目');
+  const { buffer, ext, mime } = await exportDocuments(docs, fmt, name);
   c.header('Content-Type', mime);
-  c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${proj?.name ?? '项目'}-投资材料.${ext}`)}`);
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${name}-投资分析报告.${ext}`)}`);
+  return c.body(new Uint8Array(buffer));
+});
+
+// 背景调查（项目总览）单独导出 → word/pdf/ppt
+app.get('/projects/:id/overview/export', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const [proj] = await db.select().from(schema.projects).where(eq(schema.projects.id, pid)).limit(1);
+  const ov = proj?.overview;
+  if (!ov || (ov.status !== 'ready' && ov.status !== 'partial')) {
+    return c.json({ error: 'no overview', code: 'NOT_READY' }, 400);
+  }
+  const name = proj?.name ?? '项目';
+  const fmt = pickFormat(c.req.query('format'));
+  const { buffer, ext, mime } = await exportDocuments([overviewToDocument(ov, name)], fmt, name);
+  c.header('Content-Type', mime);
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${name}-背景调查报告.${ext}`)}`);
   return c.body(new Uint8Array(buffer));
 });
 
@@ -155,9 +182,11 @@ app.get('/projects/:id/reports/:rid/export', async (c) => {
     .limit(1);
   if (!r) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
   const [proj] = await db.select().from(schema.projects).where(eq(schema.projects.id, pid)).limit(1);
-  const buf = await generateWord(r.title, proj?.name ?? '项目', [toReportDTO(r)]);
+  const name = proj?.name ?? '项目';
+  const buf = await generateWord(r.title, name, [toReportDTO(r)]);
   c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-  c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(r.title + '.docx')}`);
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${name}-${r.title}.docx`)}`);
   return c.body(new Uint8Array(buf));
 });
 

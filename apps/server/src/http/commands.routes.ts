@@ -3,13 +3,22 @@ import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { requireAuth } from '../auth';
-import { runWorkflow, handleTeamMessage, handlePrivateMessage, intervene, retryOverviewModule, advanceProjectStage, gotoProjectStage, confirmResearch, replanResearch } from '../runtime/orchestrator';
+import { runWorkflow, handleTeamMessage, handlePrivateMessage, intervene, retryOverviewModule, advanceProjectStage, gotoProjectStage, confirmResearch, replanResearch, confirmDueDiligenceRun, replanDueDiligence, redoDueDiligenceExpert, runFullPipeline, stopFullPipeline } from '../runtime/orchestrator';
 import type { AgentId, OverviewModuleKey } from '@ainvestor/shared';
+import { hasCredits } from '../billing';
 
 const refsSchema = z.object({ sources: z.array(z.string()).optional(), reports: z.array(z.string()).optional() }).optional();
 
 const app = new Hono();
 app.use('*', requireAuth);
+// 积分闸门：余额 < 5 时禁止一切动作（一刀切）
+app.use('*', async (c, next) => {
+  const { orgId } = c.get('auth');
+  if (!(await hasCredits(orgId))) {
+    return c.json({ error: '积分不足（余额少于 5），请联系客服充值', code: 'NO_CREDITS' }, 402);
+  }
+  await next();
+});
 
 async function owns(projectId: string, orgId: string) {
   const [p] = await db
@@ -59,6 +68,77 @@ app.post('/projects/:id/research/plan', async (c) => {
   if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
   void replanResearch(pid, body.data.note);
   return c.json({ accepted: true }, 202);
+});
+
+// 深度尽调「5 Tab 计划卡」：确认 5 份计划 → 顺序执行
+const ddConfirmSchema = z.object({
+  plans: z
+    .array(
+      z.object({
+        agentId: z.string().min(1),
+        plan: z.object({
+          title: z.string().optional(),
+          steps: z.array(z.object({ id: z.number().optional(), dimension: z.string().optional(), question: z.string().min(1), why: z.string().optional() })).min(1),
+          sources: z.array(z.string()).optional(),
+        }),
+      }),
+    )
+    .min(1),
+});
+app.post('/projects/:id/duediligence/confirm', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const body = ddConfirmSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  const confirmed = body.data.plans.map((p) => ({
+    agentId: p.agentId as AgentId,
+    plan: {
+      title: p.plan.title ?? '',
+      steps: p.plan.steps.map((s, i) => ({ id: s.id ?? i + 1, dimension: s.dimension, question: s.question, why: s.why })),
+      sources: p.plan.sources ?? ['BP 资料', 'web 搜索'],
+    },
+  }));
+  void confirmDueDiligenceRun(pid, confirmed);
+  return c.json({ accepted: true }, 202);
+});
+
+// 深度尽调「5 Tab 计划卡」：带调整意见重新规划 5 份计划
+app.post('/projects/:id/duediligence/replan', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const body = replanSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  void replanDueDiligence(pid, body.data.note);
+  return c.json({ accepted: true }, 202);
+});
+
+// 深度尽调：单独重做某一位专家（走单阶段计划卡，续版本）
+app.post('/projects/:id/duediligence/redo/:agentId', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  void redoDueDiligenceExpert(pid, c.req.param('agentId') as AgentId);
+  return c.json({ accepted: true }, 202);
+});
+
+// 一键全流程：从当前阶段起自动跑到最后
+app.post('/projects/:id/pipeline/full', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  void runFullPipeline(pid);
+  return c.json({ accepted: true }, 202);
+});
+
+// 一键全流程：停止（当前阶段跑完后停下）
+app.post('/projects/:id/pipeline/stop', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  stopFullPipeline(pid);
+  return c.json({ ok: true });
 });
 
 // 固定流程：进入下一步（游标前进；需当前阶段已有产物）

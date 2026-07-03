@@ -24,3 +24,6 @@ apps/server/invite-codes.txt
 # 测试用的样例 BP（勿提交）
 /AInvestor*.pdf
 *.bp.pdf
+
+# 原始 Obsidian vault 导入源（10MB、含嵌套 .git）；服务用的精简快照在 apps/server/assets/kb
+docs/AInvestor_Obsidian_Portable_*/

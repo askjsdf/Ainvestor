@@ -41,6 +41,38 @@ export interface CreateProjectInput {
 
 export type LlmMode = 'local' | 'cloud';
 
+export interface CreditLedgerItem {
+  id: string;
+  delta: number;
+  reason: string;
+  balanceAfter: number;
+  createdAt: string;
+}
+export interface CreditsData {
+  balance: number;
+  ledger: CreditLedgerItem[];
+}
+
+/** 全局知识库（静态展示）一篇笔记 */
+export interface KbNote {
+  id: string;
+  category: string;
+  categoryLabel: string;
+  title: string;
+  agentId?: string;
+  tags: string[];
+  body: string;
+}
+export interface KbLink {
+  source: string;
+  target: string;
+}
+export interface KbData {
+  categories: { key: string; label: string; count: number }[];
+  notes: KbNote[];
+  links: KbLink[];
+}
+
 /** 聊天中引用的文件（上传资料 + AI 报告），其内容会被带入 agent 上下文 */
 export interface MessageRefs {
   sources?: string[];
@@ -92,6 +124,8 @@ export interface AInvestorClient {
   listSources(projectId: string): Promise<Source[]>;
   /** 上传资料文件（真实文件，后端解析为文本供 Agent 使用） */
   uploadSource(projectId: string, file: File): Promise<Source>;
+  /** 删除单份资料（删库 + 删存储文件） */
+  deleteSource(projectId: string, sourceId: string): Promise<void>;
   /** 下载用户上传的原始文件 */
   downloadSource(projectId: string, sourceId: string, filename: string): Promise<void>;
   /** 取原始文件的本地 blob URL（带鉴权拉取后生成，用于浏览器内原生预览）；用完需 revoke */
@@ -109,8 +143,10 @@ export interface AInvestorClient {
   exportReport(projectId: string, reportId: string, filename: string): Promise<void>;
   /** 统一导出：单篇文档 → word/pdf/ppt */
   exportDocument(projectId: string, docId: string, format: 'word' | 'pdf' | 'ppt'): Promise<void>;
-  /** 统一导出：整套（全部最新文档） → word/pdf/ppt */
+  /** 统一导出：整套（背景调查 + 全部最新文档） → word/pdf/ppt */
   exportBundle(projectId: string, format: 'word' | 'pdf' | 'ppt'): Promise<void>;
+  /** 导出背景调查（项目总览） → word/pdf/ppt */
+  exportOverview(projectId: string, format: 'word' | 'pdf' | 'ppt'): Promise<void>;
   listBlockers(projectId: string): Promise<Blocker[]>;
   listChat(projectId: string): Promise<ChatMessage[]>;
 
@@ -127,6 +163,16 @@ export interface AInvestorClient {
   confirmResearch(projectId: string, plan: ResearchPlanInput): Promise<void>;
   /** Deep research：计划卡「重新规划」——带用户调整意见重出计划 */
   replanResearch(projectId: string, note?: string): Promise<void>;
+  /** 深度尽调「5 Tab 计划卡」：确认 5 份计划 → 顺序执行 */
+  confirmDueDiligence(projectId: string, plans: { agentId: AgentId; plan: ResearchPlanInput }[]): Promise<void>;
+  /** 深度尽调「5 Tab 计划卡」：带调整意见重新规划 */
+  replanDueDiligence(projectId: string, note?: string): Promise<void>;
+  /** 深度尽调：单独重做某一位专家（走单阶段计划卡，续版本） */
+  redoDueDiligenceExpert(projectId: string, agentId: AgentId): Promise<void>;
+  /** 一键全流程：从当前阶段起自动跑到最后 */
+  startFullPipeline(projectId: string): Promise<void>;
+  /** 一键全流程：停止（当前阶段跑完后停下） */
+  stopFullPipeline(projectId: string): Promise<void>;
   /** 团队群聊发言：无 @ 默认给总监；@ 专家则该专家在群里直接答（mentions=被 @ 的专家） */
   sendTeamMessage(projectId: string, text: string, mentions?: AgentId[], refs?: MessageRefs): Promise<void>;
   /** 私聊某专家（独立上下文、多轮记忆） */
@@ -135,9 +181,19 @@ export interface AInvestorClient {
   intervene(intervention: Intervention): Promise<void>;
 
   // ---- 设置 ----
-  updateProfile(name: string): Promise<User>;
+  /** 读个人资料（含机构名，供设置页回填） */
+  getProfile(): Promise<{ name: string; email: string; role: string; avatar: string; orgName: string }>;
+  /** 更新个人资料（名称 / 机构名 / 头像 dataURL） */
+  updateProfile(input: { name: string; orgName?: string; avatar?: string }): Promise<User>;
+  /** 修改密码 */
+  changePassword(oldPassword: string, newPassword: string): Promise<void>;
+  /** 积分：余额 + 流水明细 */
+  getCredits(): Promise<CreditsData>;
   getModelConfig(): Promise<ModelConfig>;
   updateModelConfig(input: UpdateModelInput): Promise<void>;
+
+  // ---- 全局知识库（静态展示） ----
+  getKnowledgeBase(): Promise<KbData>;
 
   // ---- 实时事件订阅（WS 抽象） ----
   subscribe(projectId: string, handler: EventHandler): Unsubscribe;

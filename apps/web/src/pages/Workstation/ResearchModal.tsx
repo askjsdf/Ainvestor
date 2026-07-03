@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Loader2, ScanSearch, Plus, Trash2, X, ArrowRight, RefreshCw } from 'lucide-react';
-import { AGENTS } from '@ainvestor/shared';
+import { Loader2, ScanSearch, Plus, Trash2, X, ArrowRight, RefreshCw, Layers, Check } from 'lucide-react';
+import { AGENTS, type AgentId } from '@ainvestor/shared';
 import { agentAvatar } from '@/lib/avatar';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { ThinkingBlocks } from '@/components/ResearchThinking';
@@ -136,6 +136,190 @@ export function ResearchInlineCard() {
             </button>
             <button onClick={start} className="ios26-primary flex items-center gap-1.5 rounded-[10px] px-3.5 py-1.5 text-[12px] font-bold">
               开始研究 <ArrowRight size={13} />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 深度尽调「5 Tab 计划卡」：5 位专家的研究计划合并在一张卡里，切 Tab 审阅/编辑，
+ * 一个「开始尽调」按钮顺序连跑 5 份报告。
+ */
+export function DueDiligenceInlineCard() {
+  const dd = useWorkstationStore((s) => s.dd);
+  const setDueDiligencePlan = useWorkstationStore((s) => s.setDueDiligencePlan);
+  const confirmDueDiligence = useWorkstationStore((s) => s.confirmDueDiligence);
+  const replanDueDiligence = useWorkstationStore((s) => s.replanDueDiligence);
+  const cancelDueDiligence = useWorkstationStore((s) => s.cancelDueDiligence);
+
+  const [active, setActive] = useState(0);
+  useEffect(() => {
+    if (active >= dd.plans.length) setActive(0);
+  }, [dd.plans.length, active]);
+
+  if (dd.phase === 'idle') return null;
+
+  const planning = dd.phase === 'planning';
+  const running = dd.phase === 'running';
+  const cur = dd.plans[active];
+  const curAgent = cur ? AGENTS[cur.agentId] : null;
+  const runningAgent = dd.runningAgentId ? AGENTS[dd.runningAgentId] : null;
+
+  const editStep = (agentId: AgentId, id: number, question: string) => {
+    const p = dd.plans.find((x) => x.agentId === agentId);
+    if (!p) return;
+    setDueDiligencePlan(agentId, { ...p.plan, steps: p.plan.steps.map((s) => (s.id === id ? { ...s, question } : s)) });
+  };
+  const delStep = (agentId: AgentId, id: number) => {
+    const p = dd.plans.find((x) => x.agentId === agentId);
+    if (!p) return;
+    setDueDiligencePlan(agentId, { ...p.plan, steps: p.plan.steps.filter((s) => s.id !== id) });
+  };
+  const addStep = (agentId: AgentId) => {
+    const p = dd.plans.find((x) => x.agentId === agentId);
+    if (!p) return;
+    const nid = Math.max(0, ...p.plan.steps.map((s) => s.id)) + 1;
+    setDueDiligencePlan(agentId, { ...p.plan, steps: [...p.plan.steps, { id: nid, question: '' }] });
+  };
+  const replan = () => {
+    const note = prompt('想怎么调整这 5 份尽调计划？（留空＝让 AI 重新规划）')?.trim();
+    void replanDueDiligence(note || undefined);
+  };
+
+  return (
+    <div className="flex justify-start gap-2.5">
+      <div className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-black text-white dark:bg-white dark:text-black">
+        <Layers size={14} />
+      </div>
+      <div className="ios26-card w-full max-w-[88%] overflow-hidden rounded-[16px] rounded-tl-[5px]">
+        {/* 头 */}
+        <div className="flex items-center gap-2 border-b border-black/8 px-3.5 py-2.5 dark:border-white/12">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-black text-[var(--ios26-text)]">深度尽调 · 研究计划</p>
+            <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+              {planning ? '正在为 5 位专家制定研究计划…' : running ? (runningAgent ? `${runningAgent.nickname} 调研中…` : '深度调研进行中…') : '切 Tab 审阅/编辑，一次开跑 5 份'}
+            </p>
+          </div>
+          {!running && (
+            <button onClick={cancelDueDiligence} title="取消" className="ios26-icon-button rounded-[9px] p-1">
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
+        {/* Tab 头 */}
+        {dd.phase === 'plan' && dd.plans.length > 0 && (
+          <div className="flex gap-1 overflow-x-auto border-b border-black/8 px-2.5 py-2 dark:border-white/12">
+            {dd.plans.map((p, i) => {
+              const a = AGENTS[p.agentId];
+              return (
+                <button
+                  key={p.agentId}
+                  onClick={() => setActive(i)}
+                  className={`flex-shrink-0 rounded-[9px] px-2.5 py-1 text-[11px] font-bold transition-all ${
+                    i === active
+                      ? 'bg-black text-white dark:bg-white dark:text-black'
+                      : 'ios26-chip text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100'
+                  }`}
+                  title={a?.duty}
+                >
+                  {p.title}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="px-3.5 py-3">
+          {dd.phase === 'plan' && cur && (
+            <div className="space-y-2">
+              {curAgent && (
+                <div className="flex items-center gap-1.5 px-0.5">
+                  <img
+                    src={agentAvatar(curAgent.avatarSeed)}
+                    className="h-5 w-5 rounded-full bg-white object-contain"
+                    style={{ boxShadow: `0 0 0 1px ${curAgent.color}33` }}
+                  />
+                  <span className="text-[11px] font-bold text-neutral-600 dark:text-neutral-300">{curAgent.nickname}</span>
+                  <span className="text-[10px] text-neutral-400">· 研究方向可编辑</span>
+                </div>
+              )}
+              {cur.plan.steps.map((s, i) => (
+                <div key={s.id} className="ios26-card-subtle flex gap-2 rounded-[10px] p-2">
+                  <span className="mt-1 flex h-4.5 w-4.5 flex-shrink-0 items-center justify-center rounded-full bg-black/8 text-[10px] font-black tabular-nums dark:bg-white/12">
+                    {i + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    {s.dimension && <p className="mb-0.5 px-1 text-[11px] font-bold text-[var(--ios26-text)]">{s.dimension}</p>}
+                    <textarea
+                      value={s.question ?? ''}
+                      onChange={(e) => editStep(cur.agentId, s.id, e.target.value)}
+                      rows={2}
+                      className="ios26-input w-full resize-none rounded-[7px] px-2 py-1 text-[12px] leading-snug"
+                    />
+                    {s.why && <p className="mt-0.5 px-1 text-[10px] text-neutral-400">{s.why}</p>}
+                  </div>
+                  <button
+                    onClick={() => delStep(cur.agentId, s.id)}
+                    title="删除"
+                    className="ios26-icon-button h-6 w-6 flex-shrink-0 rounded-[7px]"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              ))}
+              <button
+                onClick={() => addStep(cur.agentId)}
+                className="ios26-chip flex items-center gap-1 rounded-[9px] px-2 py-1 text-[11px] font-bold"
+              >
+                <Plus size={12} /> 添加步骤
+              </button>
+            </div>
+          )}
+
+          {planning && (
+            <div className="flex items-center gap-2 text-[12px] text-neutral-500 dark:text-neutral-400">
+              <Loader2 size={14} className="animate-spin" />
+              AI 正在制定 5 份研究计划…
+            </div>
+          )}
+
+          {running && (
+            <div className="space-y-3">
+              {/* 当前正在跑的专家 */}
+              {runningAgent && (
+                <div className="flex items-center gap-1.5 px-0.5">
+                  <img
+                    src={agentAvatar(runningAgent.avatarSeed)}
+                    className="h-5 w-5 rounded-full bg-white object-contain"
+                    style={{ boxShadow: `0 0 0 1px ${runningAgent.color}33` }}
+                  />
+                  <span className="text-[11px] font-bold text-neutral-600 dark:text-neutral-300">{runningAgent.nickname}</span>
+                  <span className="flex items-center gap-1 text-[10px] text-neutral-400">
+                    <Loader2 size={10} className="animate-spin" /> 调研中
+                  </span>
+                </div>
+              )}
+              <ThinkingBlocks blocks={dd.thinking} />
+              <div className="flex items-center gap-2 pt-0.5 text-[11px] text-neutral-400">
+                <Loader2 size={12} className="animate-spin" />
+                {dd.thinking.length === 0 ? '启动深度调研…' : '5 位专家依次深入…完成后报告出现在右侧产出物'}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 脚：计划态操作 */}
+        {dd.phase === 'plan' && (
+          <div className="flex items-center justify-end gap-2 border-t border-black/8 px-3.5 py-2.5 dark:border-white/12">
+            <button onClick={replan} className="ios26-chip flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[12px] font-bold">
+              <RefreshCw size={12} /> 重新规划
+            </button>
+            <button onClick={() => void confirmDueDiligence()} className="ios26-primary flex items-center gap-1.5 rounded-[10px] px-3.5 py-1.5 text-[12px] font-bold">
+              <Check size={13} /> 开始尽调（5 位专家）
             </button>
           </div>
         )}

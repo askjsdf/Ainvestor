@@ -10,6 +10,9 @@
 import { and, eq } from 'drizzle-orm';
 import {
   PIPELINE_STAGE_MAP,
+  DUE_DILIGENCE_SUBSTEPS,
+  isDueDiligenceStage,
+  normalizeStageId,
   nextStageId,
   stageIndex,
   stageTitle,
@@ -38,12 +41,25 @@ async function hasReadyReport(projectId: string, agentId: AgentId, kind: 'report
   return rows.length > 0;
 }
 
+/** 尽调合并阶段：5 位专家中已出 ready 报告的数量 */
+export async function dueDiligenceDoneCount(projectId: string): Promise<number> {
+  let n = 0;
+  for (const sub of DUE_DILIGENCE_SUBSTEPS) {
+    if (await hasReadyReport(projectId, sub.agentId, 'report')) n++;
+  }
+  return n;
+}
+
 /** 某阶段是否已有产物（决定能否「进入下一步」）。全部从持久产物推导。 */
 export async function stageHasArtifact(projectId: string, stage: string): Promise<boolean> {
   if (stage === 'background_check') {
     const p = await loadProjectRow(projectId);
     const st = p?.overview?.status;
     return st === 'ready' || st === 'partial';
+  }
+  // 尽调合并阶段：5 位专家全部出稿才算完成（保证综合分析拿到完整输入）
+  if (isDueDiligenceStage(stage)) {
+    return (await dueDiligenceDoneCount(projectId)) >= DUE_DILIGENCE_SUBSTEPS.length;
   }
   const def = PIPELINE_STAGE_MAP[stage];
   if (!def?.agentId) return false;
@@ -63,7 +79,7 @@ export function stageGateReason(workflowId: string, currentStage: string): strin
   if (workflowId === currentStage) return null;
   if (AUX_WORKFLOWS.has(workflowId)) return null;
   if (workflowId === 'full_analysis') {
-    return '现在是分阶段推进模式，请用右侧固定流程逐步「开始 → 进入下一步」，暂不支持一键全流程。';
+    return '一键全流程请点右侧固定流程底部的「⚡ 一键全流程」按钮（从当前阶段起自动跑到备忘录）。';
   }
   return `当前停留在「${stageTitle(currentStage)}」阶段，完成后点「进入下一步」逐步推进。`;
 }
@@ -72,7 +88,7 @@ export function stageGateReason(workflowId: string, currentStage: string): strin
 export async function advanceStage(projectId: string): Promise<boolean> {
   const p = await loadProjectRow(projectId);
   if (!p) return false;
-  const cur = p.currentStage ?? 'background_check';
+  const cur = normalizeStageId(p.currentStage);
   const next = nextStageId(cur);
   if (!next) return false; // 已是最后一步
   if (!(await stageHasArtifact(projectId, cur))) return false; // 必须跑完才能推进
@@ -85,11 +101,23 @@ export async function advanceStage(projectId: string): Promise<boolean> {
 export async function gotoStage(projectId: string, target: string): Promise<boolean> {
   const p = await loadProjectRow(projectId);
   if (!p) return false;
-  const cur = p.currentStage ?? 'background_check';
-  const ti = stageIndex(target);
+  const cur = normalizeStageId(p.currentStage);
+  const ti = stageIndex(normalizeStageId(target));
   const ci = stageIndex(cur);
   if (ti < 0 || ti >= ci) return false; // 仅允许回退到更早的阶段
-  await db.update(schema.projects).set({ currentStage: target, updatedAt: new Date() }).where(eq(schema.projects.id, projectId));
-  await eventHub.emit({ type: 'stage.changed', projectId, currentStage: target, at: now() });
+  await db.update(schema.projects).set({ currentStage: normalizeStageId(target), updatedAt: new Date() }).where(eq(schema.projects.id, projectId));
+  await eventHub.emit({ type: 'stage.changed', projectId, currentStage: normalizeStageId(target), at: now() });
   return true;
+}
+
+/** 一键全流程用：直接把游标前进到某阶段（自身即产物来源，绕过 advanceStage 的产物闸）。仅允许前进。 */
+export async function setStageCursor(projectId: string, target: string): Promise<void> {
+  const p = await loadProjectRow(projectId);
+  if (!p) return;
+  const cur = normalizeStageId(p.currentStage);
+  const ti = stageIndex(normalizeStageId(target));
+  if (ti < 0 || ti < stageIndex(cur)) return; // 不后退
+  if (target === cur) return; // 无变化
+  await db.update(schema.projects).set({ currentStage: normalizeStageId(target), updatedAt: new Date() }).where(eq(schema.projects.id, projectId));
+  await eventHub.emit({ type: 'stage.changed', projectId, currentStage: normalizeStageId(target), at: now() });
 }

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, access, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { config } from '../config';
 
@@ -7,6 +7,8 @@ export interface Storage {
   put(key: string, data: Buffer | Uint8Array, contentType?: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
   exists(key: string): Promise<boolean>;
+  /** 删除对象（不存在视为成功，不抛错） */
+  delete(key: string): Promise<void>;
 }
 
 /** 内存存储：仅测试/无持久化需求时用（重启即失）。 */
@@ -20,6 +22,9 @@ export class MemoryStorage implements Storage {
   }
   async exists(key: string) {
     return this.store.has(key);
+  }
+  async delete(key: string) {
+    this.store.delete(key);
   }
 }
 
@@ -48,6 +53,13 @@ export class FilesystemStorage implements Storage {
       return true;
     } catch {
       return false;
+    }
+  }
+  async delete(key: string) {
+    try {
+      await unlink(this.full(key));
+    } catch {
+      /* 不存在即视为已删除 */
     }
   }
 }

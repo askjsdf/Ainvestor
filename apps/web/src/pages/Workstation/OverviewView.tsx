@@ -5,9 +5,10 @@
  *       每模块「AI过程」按钮查看持久化的调研动作（调试用）。
  */
 import { useMemo, useState } from 'react';
-import { Loader2, ScanSearch, RotateCw, FileSearch, Activity, X, Search, Link2 } from 'lucide-react';
+import { Loader2, ScanSearch, RotateCw, FileSearch, Activity, X, Search, Link2, Download } from 'lucide-react';
 import type { OverviewField, OverviewFieldStatus, OverviewModule, OverviewModuleKey, OverviewStep, ProjectOverview } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
+import { client } from '@/services';
 
 const MODULES: { key: OverviewModuleKey; label: string; icon: string; fields: { id: string; label: string }[] }[] = [
   { key: 'positioning', label: '定位', icon: '🎯', fields: [
@@ -43,6 +44,7 @@ const PAL = ['#16345f', '#3b82f6', '#93c5fd', '#c7d2fe'];
 
 export function OverviewView() {
   const overview = useWorkstationStore((s) => s.project?.overview);
+  const projectId = useWorkstationStore((s) => s.projectId);
   const progress = useWorkstationStore((s) => s.overviewProgress);
   const startWorkflow = useWorkstationStore((s) => s.startWorkflow);
   const retry = useWorkstationStore((s) => s.retryOverviewModule);
@@ -51,11 +53,17 @@ export function OverviewView() {
   if (!overview || overview.status === 'idle') return <EmptyState onStart={() => startWorkflow('background_check')} />;
 
   const isRunning = overview.status === 'running';
+  const canExport = overview.status === 'ready' || overview.status === 'partial';
   const traceModule = traceKey ? overview.modules[traceKey] : undefined;
 
   return (
     <div className="ios26-card-subtle h-full overflow-y-auto custom-scrollbar rounded-[14px]">
       <div className="mx-auto max-w-3xl p-5">
+        {canExport && projectId && (
+          <div className="mb-3 flex justify-end">
+            <OverviewExportMenu projectId={projectId} />
+          </div>
+        )}
         <Hero overview={overview} isRunning={isRunning} onRegen={() => startWorkflow('background_check')} />
         {isRunning && <ActionFeed feed={progress.feed} />}
         <Summary overview={overview} />
@@ -65,6 +73,34 @@ export function OverviewView() {
         ))}
       </div>
       {traceKey && <TraceModal label={MODULE_LABEL[traceKey]} block={traceModule} onClose={() => setTraceKey(null)} />}
+    </div>
+  );
+}
+
+/** 背景调查导出下拉（Word / PDF / PPT） */
+function OverviewExportMenu({ projectId }: { projectId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="ios26-chip flex items-center gap-1 rounded-[10px] px-2.5 py-1.5 text-[11px] font-bold"
+      >
+        <Download size={13} /> 导出背景调查 ▾
+      </button>
+      {open && (
+        <div className="ios26-menu absolute right-0 top-9 z-50 w-28 overflow-hidden rounded-[12px] py-1">
+          {(['word', 'pdf', 'ppt'] as const).map((f) => (
+            <button
+              key={f}
+              onClick={() => { setOpen(false); void client.exportOverview(projectId, f); }}
+              className="flex w-full px-3 py-2 text-left text-xs font-semibold text-[var(--ios26-text)] hover:bg-black/[0.05] dark:hover:bg-white/10"
+            >
+              {f === 'word' ? '导出 Word' : f === 'pdf' ? '导出 PDF' : '导出 PPT'}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { config } from '../config';
-import { requireAuth } from '../auth';
+import { requireAuth, hashPassword, verifyPassword } from '../auth';
 import { uid } from '../lib';
 import { reloadModel } from '../runtime/orchestrator';
+import { getCredits, getLedger } from '../billing';
 
 const app = new Hono();
 app.use('*', requireAuth);
@@ -16,15 +17,61 @@ function pickString(value: unknown): string {
 
 const fallbackMode = config.llm.provider === 'lm-studio' ? 'local' : 'cloud';
 
-// 个人资料
-const profileSchema = z.object({ name: z.string().min(1) });
+// 读个人资料（含机构名，供设置页回填）
+app.get('/profile', async (c) => {
+  const { sub, orgId } = c.get('auth');
+  const [u] = await db.select().from(schema.users).where(eq(schema.users.id, sub)).limit(1);
+  if (!u) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const [org] = await db.select().from(schema.organizations).where(eq(schema.organizations.id, orgId)).limit(1);
+  return c.json({ name: u.name, email: u.email, role: u.role, avatar: u.avatar ?? '', orgName: org?.name ?? '' });
+});
+
+// 更新个人资料（名称 / 头像 / 机构名）；头像为 dataURL 或 URL，前端已压缩
+const profileSchema = z.object({
+  name: z.string().min(1),
+  orgName: z.string().optional(),
+  avatar: z.string().max(400_000).optional(),
+});
 app.put('/profile', async (c) => {
   const { sub, orgId } = c.get('auth');
   const body = profileSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
-  await db.update(schema.users).set({ name: body.data.name }).where(eq(schema.users.id, sub));
+  const { name, orgName, avatar } = body.data;
+  const patch: { name: string; avatar?: string } = { name: name.trim() };
+  if (avatar && (avatar.startsWith('data:image/') || avatar.startsWith('http'))) patch.avatar = avatar;
+  await db.update(schema.users).set(patch).where(eq(schema.users.id, sub));
+  if (orgName && orgName.trim()) {
+    await db.update(schema.organizations).set({ name: orgName.trim() }).where(eq(schema.organizations.id, orgId));
+  }
   const [u] = await db.select().from(schema.users).where(eq(schema.users.id, sub)).limit(1);
-  return c.json({ user: { id: u.id, name: u.name, email: u.email, role: u.role, avatar: u.avatar, orgId } });
+  const [org] = await db.select().from(schema.organizations).where(eq(schema.organizations.id, orgId)).limit(1);
+  return c.json({ user: { id: u.id, name: u.name, email: u.email, role: u.role, avatar: u.avatar ?? '', orgId }, orgName: org?.name ?? '' });
+});
+
+// 修改密码
+const passwordSchema = z.object({ oldPassword: z.string().min(1), newPassword: z.string().min(4) });
+app.put('/password', async (c) => {
+  const { sub } = c.get('auth');
+  const body = passwordSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  const [u] = await db.select().from(schema.users).where(eq(schema.users.id, sub)).limit(1);
+  if (!u || !(await verifyPassword(body.data.oldPassword, u.passwordHash))) {
+    return c.json({ error: '当前密码不正确', code: 'BAD_PASSWORD' }, 400);
+  }
+  await db.update(schema.users).set({ passwordHash: await hashPassword(body.data.newPassword) }).where(eq(schema.users.id, sub));
+  return c.json({ ok: true });
+});
+
+// 积分：余额 + 流水明细
+app.get('/credits', async (c) => {
+  const { orgId } = c.get('auth');
+  const [balance, ledger] = await Promise.all([getCredits(orgId), getLedger(orgId, 50)]);
+  return c.json({
+    balance,
+    ledger: ledger.map((l) => ({
+      id: l.id, delta: l.delta, reason: l.reason, balanceAfter: l.balanceAfter, createdAt: l.createdAt,
+    })),
+  });
 });
 
 // 机构默认模型配置（agent_id = null）

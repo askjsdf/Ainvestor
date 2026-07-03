@@ -9,6 +9,9 @@ import { and, eq } from 'drizzle-orm';
 import {
   AGENTS,
   WORKFLOW_DEF_MAP,
+  PIPELINE_STAGES,
+  DUE_DILIGENCE_SUBSTEPS,
+  isDueDiligenceStage,
   teamConversationId,
   type AgentId,
   type AgentStep,
@@ -214,9 +217,28 @@ export async function refreshProject(projectId: string) {
   else if (ready('tech_savvy_master') || ready('financial_analyst')) stage = 'due_diligence';
   else if (ready('preliminary_screening')) stage = 'screening';
 
+  // 已分析% = 固定流程完成的「分析单元」/ 总单元（背景调查 1 + 各报告，尽调拆 5 份）
+  const reportUnits: { agentId: AgentId; kind: 'report' | 'memo' }[] = [];
+  let hasOverviewUnit = false;
+  for (const st of PIPELINE_STAGES) {
+    if (st.id === 'background_check') { hasOverviewUnit = true; continue; }
+    if (isDueDiligenceStage(st.id)) {
+      for (const sub of DUE_DILIGENCE_SUBSTEPS) reportUnits.push({ agentId: sub.agentId, kind: 'report' });
+      continue;
+    }
+    if (st.agentId) reportUnits.push({ agentId: st.agentId, kind: st.kind ?? 'report' });
+  }
+  const totalUnits = (hasOverviewUnit ? 1 : 0) + reportUnits.length;
+  let doneUnits = 0;
+  if (hasOverviewUnit && (proj.overview?.status === 'ready' || proj.overview?.status === 'partial')) doneUnits++;
+  for (const u of reportUnits) {
+    if (reps.some((r) => r.agentId === u.agentId && (r.kind ?? 'report') === u.kind && r.status === 'ready')) doneUnits++;
+  }
+  const analyzedPercent = totalUnits ? Math.round((doneUnits / totalUnits) * 100) : 0;
+
   await db
     .update(schema.projects)
-    .set({ aiConfidence: ai ?? proj.aiConfidence, radar, riskLevel: risk, stage, updatedAt: new Date() })
+    .set({ aiConfidence: ai ?? proj.aiConfidence, radar, riskLevel: risk, stage, analyzedPercent, updatedAt: new Date() })
     .where(eq(schema.projects.id, projectId));
 }
 

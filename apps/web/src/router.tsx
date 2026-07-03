@@ -5,6 +5,7 @@ import { LoginPage } from '@/pages/Login/LoginPage';
 import { DashboardPage } from '@/pages/Dashboard/DashboardPage';
 import { WorkstationPage } from '@/pages/Workstation/WorkstationPage';
 import { SettingsPage } from '@/pages/Settings/SettingsPage';
+import { KnowledgePage } from '@/pages/Knowledge/KnowledgePage';
 
 function RequireAuth() {
   const user = useAppStore((s) => s.user);
@@ -24,6 +25,7 @@ export const router = createBrowserRouter([
         element: <TopBarLayout />,
         children: [
           { path: 'projects', element: <DashboardPage /> },
+          { path: 'knowledge', element: <KnowledgePage /> },
           { path: 'settings', element: <SettingsPage /> },
         ],
       },

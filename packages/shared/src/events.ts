@@ -183,6 +183,8 @@ export interface ResearchPlanEvent {
   title: string;
   /** 研究计划（计划卡数据）：步骤 + 来源范围 */
   plan: { title: string; steps: { id: number; question: string; why?: string }[]; sources: string[] };
+  /** 所属会话：null/团队=团队群聊；private=某专家私聊。前端据此把计划卡归到对应 Tab */
+  conversationId?: string;
   at: string;
 }
 
@@ -192,6 +194,8 @@ export interface ResearchProgressEvent {
   projectId: string;
   agentId: AgentId;
   step: OverviewStep;
+  /** 所属会话（同 research.plan） */
+  conversationId?: string;
   at: string;
 }
 
@@ -201,6 +205,35 @@ export interface ResearchThinkingEvent {
   projectId: string;
   agentId: AgentId;
   block: import('./domain').ResearchThinkingBlock;
+  /** 所属会话（同 research.plan） */
+  conversationId?: string;
+  at: string;
+}
+
+/** 一份研究计划（计划卡数据），dd.plan 每个 Tab 一份、单阶段 research.plan 复用同结构 */
+export interface ResearchPlanData {
+  title: string;
+  steps: { id: number; dimension?: string; question?: string; why?: string }[];
+  sources: string[];
+}
+
+/** 尽调合并阶段：5 位专家的研究计划一次性就绪 → 推一张「5 Tab 计划卡」等用户确认 */
+export interface DueDiligencePlanEvent {
+  type: 'dd.plan';
+  projectId: string;
+  title: string;
+  /** 5 个 Tab，每个 = 一位专家 + 其研究计划 */
+  plans: { agentId: AgentId; title: string; plan: ResearchPlanData }[];
+  at: string;
+}
+
+/** 一键全流程：自动驾驶状态（驱动前端全局「自动推进中」态 + 禁用单阶段操作） */
+export interface PipelineAutoEvent {
+  type: 'pipeline.auto';
+  projectId: string;
+  status: 'started' | 'stage' | 'done' | 'stopped' | 'error';
+  /** status==='stage' 时：当前进入的阶段 id */
+  stage?: string;
   at: string;
 }
 
@@ -225,6 +258,8 @@ export type AgentEvent =
   | ResearchPlanEvent
   | ResearchProgressEvent
   | ResearchThinkingEvent
+  | DueDiligencePlanEvent
+  | PipelineAutoEvent
   | ErrorEvent;
 
 export type AgentEventType = AgentEvent['type'];

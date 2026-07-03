@@ -14,11 +14,10 @@ import {
   Loader2,
   CheckCircle2,
   AlertTriangle,
+  Trash2,
 } from 'lucide-react';
 import { client } from '@/services';
-
-/** 支持解析的上传格式（用于 <input accept>） */
-const ACCEPT_EXT = '.pdf,.pptx,.docx,.doc,.xlsx,.xls,.csv,.txt,.md';
+import { ACCEPT_EXT, filterAccepted } from '@/lib/upload';
 import { AGENTS, AGENT_LIST, type AgentId, type ChatMessage, type Source, type SourceKind } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { agentAvatar } from '@/lib/avatar';
@@ -57,7 +56,7 @@ function ParseBadge({ status }: { status?: Source['parseStatus'] }) {
   );
 }
 
-function SourceRow({ source, onPreview }: { source: Source; onPreview: (s: Source) => void }) {
+function SourceRow({ source, onPreview, onDelete }: { source: Source; onPreview: (s: Source) => void; onDelete: (s: Source) => void }) {
   const meta = KIND_ICON[source.kind];
   const Icon = meta.icon;
   return (
@@ -77,17 +76,30 @@ function SourceRow({ source, onPreview }: { source: Source; onPreview: (s: Sourc
           <ParseBadge status={source.parseStatus} />
         </p>
       </div>
-      <button
-        type="button"
-        title="下载原文件"
-        onClick={(e) => {
-          e.stopPropagation();
-          client.downloadSource(source.projectId, source.id, source.name);
-        }}
-        className="ios26-icon-button rounded-[9px] p-1 text-neutral-400 opacity-0 transition-opacity group-hover:opacity-100"
-      >
-        <Download size={13} />
-      </button>
+      <div className="flex flex-shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+        <button
+          type="button"
+          title="下载原文件"
+          onClick={(e) => {
+            e.stopPropagation();
+            client.downloadSource(source.projectId, source.id, source.name);
+          }}
+          className="ios26-icon-button rounded-[9px] p-1 text-neutral-400"
+        >
+          <Download size={13} />
+        </button>
+        <button
+          type="button"
+          title="删除资料"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete(source);
+          }}
+          className="ios26-icon-button rounded-[9px] p-1 text-neutral-400 hover:text-red-500"
+        >
+          <Trash2 size={13} />
+        </button>
+      </div>
     </div>
   );
 }
@@ -159,15 +171,45 @@ export function SourcesPanel({
   const sources = useWorkstationStore((s) => s.sources);
   const teamChat = useWorkstationStore((s) => s.teamChat);
   const privateChats = useWorkstationStore((s) => s.privateChats);
-  const uploadSource = useWorkstationStore((s) => s.uploadSource);
+  const uploadSources = useWorkstationStore((s) => s.uploadSources);
+  const deleteSource = useWorkstationStore((s) => s.deleteSource);
   const setFocusedAgent = useWorkstationStore((s) => s.setFocusedAgent);
   const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<Source | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  /** 批量上传：过滤支持的扩展名，逐个上传，失败汇总提示 */
+  const doUpload = async (files: File[]) => {
+    const { ok, skipped } = filterAccepted(files);
+    if (!ok.length) {
+      if (skipped) alert(`不支持的文件格式（仅支持 ${ACCEPT_EXT}）`);
+      return;
+    }
+    const failed = await uploadSources(ok);
+    if (failed.length || skipped) {
+      alert(
+        [failed.length ? `${failed.length} 个文件上传失败：${failed.join('、')}` : '', skipped ? `${skipped} 个不支持的格式已跳过` : '']
+          .filter(Boolean)
+          .join('\n'),
+      );
+    }
+  };
 
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (f) void uploadSource(f);
+    const files = Array.from(e.target.files ?? []);
+    if (files.length) void doUpload(files);
     if (fileRef.current) fileRef.current.value = '';
+  };
+
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    const files = Array.from(e.dataTransfer.files ?? []);
+    if (files.length) void doUpload(files);
+  };
+
+  const onDelete = (s: Source) => {
+    if (confirm(`删除「${s.name}」？此操作不可撤销。`)) void deleteSource(s.id);
   };
 
   const uploaded = sources.filter((s) => !s.generatedByAgentId);
@@ -215,23 +257,28 @@ export function SourcesPanel({
               <Plus size={13} /> 上传
             </button>
           </div>
-          <input ref={fileRef} type="file" accept={ACCEPT_EXT} className="hidden" onChange={onPick} />
+          <input ref={fileRef} type="file" multiple accept={ACCEPT_EXT} className="hidden" onChange={onPick} />
         </div>
 
-        <div className="custom-scrollbar flex-1 overflow-y-auto px-2 pb-3">
+        <div
+          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+          onDragLeave={(e) => { e.preventDefault(); setDragOver(false); }}
+          onDrop={onDrop}
+          className={`custom-scrollbar flex-1 overflow-y-auto px-2 pb-3 transition-colors ${dragOver ? 'rounded-[12px] bg-black/[0.04] ring-2 ring-inset ring-black/20 dark:bg-white/10 dark:ring-white/25' : ''}`}
+        >
           {uploaded.length === 0 && generated.length === 0 ? (
             <label
               onClick={() => fileRef.current?.click()}
               className="ios26-card-subtle mx-2 mt-2 flex cursor-pointer flex-col items-center justify-center rounded-[14px] border-dashed py-7 text-center text-neutral-400 hover:border-black/20"
             >
               <Plus size={20} className="mb-2" />
-              <span className="text-xs font-medium">上传 BP / 财报 / 文档</span>
-              <span className="mt-1 text-[10px] text-neutral-400">支持 PDF / PPT / Word / Excel / TXT</span>
+              <span className="text-xs font-medium">{dragOver ? '松手上传' : '上传 / 拖拽 BP · 财报 · 文档'}</span>
+              <span className="mt-1 text-[10px] text-neutral-400">可多选 · 支持 PDF / PPT / Word / Excel / TXT</span>
             </label>
           ) : (
             <>
               {uploaded.map((s) => (
-                <SourceRow key={s.id} source={s} onPreview={setPreview} />
+                <SourceRow key={s.id} source={s} onPreview={setPreview} onDelete={onDelete} />
               ))}
               {generated.length > 0 && (
                 <>
@@ -239,7 +286,7 @@ export function SourcesPanel({
                     AI 产出回流
                   </div>
                   {generated.map((s) => (
-                    <SourceRow key={s.id} source={s} onPreview={setPreview} />
+                    <SourceRow key={s.id} source={s} onPreview={setPreview} onDelete={onDelete} />
                   ))}
                 </>
               )}
