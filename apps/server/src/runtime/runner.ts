@@ -312,7 +312,7 @@ async function runMeetingStep(
   model: LanguageModelV1 | null,
   opts: RunnerOpts,
 ) {
-  const topic = step.topic ?? '围绕本项目的投资决策展开讨论';
+  const topic = step.topic ?? '围绕本项目的投资分析与关键判断展开讨论';
   const ctx = await resolveInputs({ inputs: step.inputs ?? ['sources'] }, projectId);
   const upstream = ctx.upstream.map((u) => ({ nickname: u.nickname, conclusion: u.conclusion }));
   const meetMaxTokens = Math.min(opts.maxTokens, 900);
@@ -354,7 +354,7 @@ async function runMeetingStep(
           agentId: 'meeting_manager',
           project: ctx.project,
           sourcesText: '',
-          topic: `请用一段话客观总结本场会议各方立场与分歧焦点，并给出多数倾向。议题：${topic}`,
+          topic: `请用一段话客观梳理本场会议各方的共识、主要分歧与推进条件（不替投资人裁决投/不投，如有倾向仅作参考）。议题：${topic}`,
           prior,
           upstream,
         },

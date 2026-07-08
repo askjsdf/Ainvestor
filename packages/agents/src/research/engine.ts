@@ -95,6 +95,10 @@ ${contextDigest || '（暂无背景，请基于专业经验规划）'}
 
 const WebQuerySchema = z.object({
   queries: z.array(z.string()).min(1).max(3).describe('1-3 条用于外部 web 搜索的查询词'),
+  wechatKeyword: z
+    .string()
+    .optional()
+    .describe('1 条用于微信公众号搜一搜的**短关键词**（品类/公司名/创始人/话题，如「具身智能 融资」），勿用长句；搜一搜是关键词匹配，与 web 查询词不同'),
 });
 
 /** 综合类角色需要读上游报告 */
@@ -119,8 +123,12 @@ export async function executeResearch(
   const overviewTool = tools.find((t) => t.name === 'read_overview_module');
   const sourcesTool = tools.find((t) => t.name === 'search_sources');
   const webTool = tools.find((t) => t.name === 'web_search');
+  const wechatTool = tools.find((t) => t.name === 'wechat_search');
   const upstreamTool = tools.find((t) => t.name === 'read_upstream_report');
   const webPerDim = Math.min(3, Math.max(1, Math.ceil(budget.toolCallsPerStep / 4)));
+  // 5+5 平行：总外部预算对半分给 博查 / 微信（无微信工具时博查独享全部）
+  const webBudget = wechatTool ? Math.ceil(budget.maxToolCalls / 2) : budget.maxToolCalls;
+  const wechatBudget = wechatTool ? Math.floor(budget.maxToolCalls / 2) : 0;
 
   // 开局：读一次总览全部模块（缓存，登记外部引用）
   let overviewDigest = '';
@@ -150,8 +158,9 @@ export async function executeResearch(
 
   const findings: ResearchFinding[] = [];
   let webCalls = 0;
+  let wechatCalls = 0;
   // eslint-disable-next-line no-console
-  console.log(`[research]${tag} ▶ 确定性执行：${plan.steps.length} 维度，每维度 web ≤ ${webPerDim}`);
+  console.log(`[research]${tag} ▶ 确定性执行：${plan.steps.length} 维度，每维度 web ≤ ${webPerDim}${wechatTool ? `；博查预算 ${webBudget} + 微信预算 ${wechatBudget}` : ''}`);
 
   // 思考块①：确立研究框架（Gemini 式开场）
   onThinking?.({
@@ -170,8 +179,9 @@ export async function executeResearch(
     // BP 相关段
     const bpSec = sourcesTool ? await sourcesTool.execute({ query: `${dim} ${step.question}` }).catch(() => '') : '';
 
-    // 模型出 web 查询词（不调工具）
+    // 模型出 web 查询词 + 微信短关键词（不调工具）
     let queries: string[] = [];
+    let wechatKeyword = '';
     try {
       const { object } = await withRetry(() =>
         generateObject({
@@ -187,28 +197,36 @@ ${(overviewDigest || bpSec).slice(0, 1000) || goal.title}
 请生成 1-${webPerDim} 条用于**外部 web 搜索**的查询词：
 - 必须结合标的的真实行业/品类/赛道（不要凭空套用无关行业如 SaaS）；
 - 优先搜行业规模/政策/竞品/可比公司/失败案例（传播度高、内容多），不要只搜这家小公司名本身。
-只输出查询词。【硬性约束】字符串内不要用英文双引号 "。`,
+${wechatTool ? '另外再给 1 条 **wechatKeyword**（微信公众号搜一搜用的短关键词，如「具身智能 融资」「XX机器人」）：搜一搜是关键词匹配，要短、要贴本维度最值得看自媒体/一级市场视角的点（融资/创始人/行业热点/政策/舆情），不要写成长句。\n' : ''}【硬性约束】字符串内不要用英文双引号 "。`,
           temperature: 0.3,
           maxTokens: 300,
         }),
       );
       queries = object.queries.slice(0, webPerDim);
+      wechatKeyword = (object.wechatKeyword ?? '').trim();
     } catch {
       queries = [];
     }
 
-    // 代码强制跑 web 搜索
+    // 代码强制跑 web 搜索（博查，预算 webBudget）
     const webOuts: string[] = [];
     if (webTool) {
       for (const q of queries) {
-        if (webCalls >= budget.maxToolCalls) break;
+        if (webCalls >= webBudget) break;
         webCalls++;
         const out = await webTool.execute({ query: q }).catch(() => '');
         if (out && !out.includes('无搜索结果')) webOuts.push(out);
       }
     }
+    // 平行跑微信搜一搜（每维度 1 次短关键词，预算 wechatBudget）；无关键词则退回用维度名
+    if (wechatTool && wechatCalls < wechatBudget) {
+      const kw = wechatKeyword || dim;
+      wechatCalls++;
+      const out = await wechatTool.execute({ keyword: kw }).catch(() => '');
+      if (out && !out.includes('无微信结果')) webOuts.push(out);
+    }
     // eslint-disable-next-line no-console
-    console.log(`[research]${tag}    web ${queries.length} 查询 → ${webOuts.length} 有效结果`);
+    console.log(`[research]${tag}    web ${queries.length} 查询 + 微信 ${wechatTool ? 1 : 0} → ${webOuts.length} 有效结果`);
 
     // 综合写发现（无工具）
     try {
@@ -224,7 +242,7 @@ ${upstreamDigest ? `\n# 内部·上游专家报告（节选）\n${upstreamDigest
 # 内部·BP 相关段（〔BP p.N〕为页码）
 ${bpSec || '（无）'}
 
-# 外部·web 搜索结果（[n] 为来源编号）
+# 外部检索结果（web 搜索 + 微信公众号，[n] 为来源编号）
 ${webOuts.join('\n') || '（本维度无有效外部结果）'}
 
 # 任务
@@ -253,9 +271,9 @@ ${webOuts.join('\n') || '（本维度无有效外部结果）'}
   }
 
   // eslint-disable-next-line no-console
-  console.log(`[research]${tag} ◀ 执行结束：${findings.length} 条发现 / web ${webCalls} 次`);
-  onStep?.({ kind: 'info', text: `调研完成：${findings.length} 条发现 / ${webCalls} 次外部搜索` });
-  return { findings, toolCalls: webCalls };
+  console.log(`[research]${tag} ◀ 执行结束：${findings.length} 条发现 / 博查 ${webCalls} 次 + 微信 ${wechatCalls} 次`);
+  onStep?.({ kind: 'info', text: `调研完成：${findings.length} 条发现 / ${webCalls + wechatCalls} 次外部搜索（博查 ${webCalls} + 微信 ${wechatCalls}）` });
+  return { findings, toolCalls: webCalls + wechatCalls };
 }
 
 export interface WriteResult {

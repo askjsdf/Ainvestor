@@ -11,6 +11,9 @@ import type {
   Blocker,
   Run,
   ChatMessage,
+  Conversation,
+  ProjectNotes,
+  NoteItem,
   AgentEvent,
   AgentId,
   EventHandler,
@@ -317,6 +320,57 @@ export class RealClient implements AInvestorClient {
       body: JSON.stringify({ text, refs }),
     });
   }
+  listConversations(projectId: string) {
+    return this.req<Conversation[]>(`/api/projects/${projectId}/conversations`);
+  }
+  createConversation(projectId: string, title: string, members: AgentId[]) {
+    return this.req<Conversation>(`/api/projects/${projectId}/conversations`, {
+      method: 'POST',
+      body: JSON.stringify({ title, members }),
+    });
+  }
+  async sendConversationMessage(projectId: string, conversationId: string, text: string, mentions?: AgentId[], refs?: MessageRefs) {
+    await this.req(`/api/projects/${projectId}/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ text, mentions: mentions ?? [], refs }),
+    });
+  }
+  async deleteConversation(projectId: string, conversationId: string) {
+    await this.req(`/api/projects/${projectId}/conversations/${conversationId}`, { method: 'DELETE' });
+  }
+
+  getNotes(projectId: string) {
+    return this.req<ProjectNotes>(`/api/projects/${projectId}/notes`);
+  }
+  saveNotes(projectId: string, items: NoteItem[]) {
+    return this.req<ProjectNotes>(`/api/projects/${projectId}/notes`, { method: 'PUT', body: JSON.stringify({ items }) });
+  }
+  addNoteItem(projectId: string, text: string, source?: NoteItem['source']) {
+    return this.req<ProjectNotes>(`/api/projects/${projectId}/notes/items`, { method: 'POST', body: JSON.stringify({ text, source }) });
+  }
+  acceptNotePending(projectId: string, itemId: string, text?: string) {
+    return this.req<ProjectNotes>(`/api/projects/${projectId}/notes/pending/${itemId}/accept`, { method: 'POST', body: JSON.stringify({ text }) });
+  }
+  rejectNotePending(projectId: string, itemId: string) {
+    return this.req<ProjectNotes>(`/api/projects/${projectId}/notes/pending/${itemId}/reject`, { method: 'POST' });
+  }
+  async markNotesSeen(projectId: string) {
+    await this.req(`/api/projects/${projectId}/notes/seen`, { method: 'POST' });
+  }
+
+  async sendAnalytics(events: { event: string; projectId?: string; sessionId?: string; props?: Record<string, unknown> }[]) {
+    if (!events.length || !this.access) return;
+    try {
+      await fetch(`${this.base}/api/analytics`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.access}` },
+        body: JSON.stringify({ events }),
+        keepalive: true, // 允许在页面卸载时仍送达
+      });
+    } catch {
+      /* 埋点失败绝不影响用户 */
+    }
+  }
   async intervene(intervention: Intervention) {
     await this.req(`/api/projects/${intervention.projectId}/interventions`, {
       method: 'POST',
@@ -341,6 +395,22 @@ export class RealClient implements AInvestorClient {
 
   getCredits() {
     return this.req<import('../client').CreditsData>('/api/settings/credits');
+  }
+  async getInvestmentPrefs() {
+    const r = await this.req<{ markdown: string }>('/api/settings/investment-prefs');
+    return r.markdown;
+  }
+  async updateInvestmentPrefs(markdown: string) {
+    const r = await this.req<{ markdown: string }>('/api/settings/investment-prefs', { method: 'PUT', body: JSON.stringify({ markdown }) });
+    return r.markdown;
+  }
+  async getSectors() {
+    const r = await this.req<{ sectors: string[] }>('/api/settings/sectors');
+    return r.sectors;
+  }
+  async updateSectors(sectors: string[]) {
+    const r = await this.req<{ sectors: string[] }>('/api/settings/sectors', { method: 'PUT', body: JSON.stringify({ sectors }) });
+    return r.sectors;
   }
 
   async getModelConfig(): Promise<ModelConfig> {

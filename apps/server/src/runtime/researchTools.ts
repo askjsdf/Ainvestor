@@ -9,6 +9,7 @@ import { RefCollector, type ResearchTool } from '@ainvestor/agents';
 import { db, schema } from '../db';
 import { loadProjectRow, loadSourcesText } from './context';
 import { bochaSearch } from './search';
+import { wechatSearch } from './searchWechat';
 
 const MODULE_LABELS: Record<string, string> = {
   positioning: '定位', team: '团队', product: '产品', market: '市场', competition: '竞争',
@@ -43,6 +44,29 @@ function webSearchTool(refs: RefCollector): ResearchTool {
           const n = refs.cite({ title: h.title, url: h.url, site: hostOf(h.url) });
           const body = (h.snippet || '').replace(/\s+/g, ' ').slice(0, 240);
           return `[${n}] ${h.title}：${body}`;
+        })
+        .join('\n');
+    },
+  };
+}
+
+/** 微信搜一搜（wxrank）：与博查平行的第二来源。命中登记进引用，site 用公众号名。 */
+function wechatSearchTool(refs: RefCollector): ResearchTool {
+  return {
+    name: 'wechat_search',
+    description: '搜索微信公众号文章（搜一搜）：中文自媒体/一级市场视角——融资动态、创始人背景、行业热点、政策解读、竞品与舆情。用**短关键词**（品类/公司名/人名/话题，勿用长句）。返回带来源编号 [n]，可在结论中引用。',
+    parameters: z.object({ keyword: z.string().describe('短关键词：品类/公司名/创始人/话题，例如「具身智能 融资」；不要用长自然语言句') }),
+    execute: async (args) => {
+      const keyword = String(args.keyword ?? '').trim();
+      if (!keyword) return '（空关键词）';
+      const hits = await wechatSearch(keyword, 6, 4); // 最热优先，行业/舆情内容量大
+      if (!hits.length) return `（"${keyword}" 无微信结果）`;
+      return hits
+        .map((h) => {
+          const n = refs.cite({ title: h.title, url: h.url, site: h.account || '微信公众号' });
+          const meta = [h.account, h.pubTime].filter(Boolean).join(' · ');
+          const body = (h.snippet || '').slice(0, 240);
+          return `[${n}] ${h.title}${meta ? `（${meta}）` : ''}${body ? '：' + body : ''}`;
         })
         .join('\n');
     },
@@ -156,6 +180,7 @@ export function buildResearchTools(projectId: string, refs: RefCollector): Resea
     searchSourcesTool(projectId),
     readUpstreamReportTool(projectId),
     webSearchTool(refs),
+    wechatSearchTool(refs),
     // 未来内部源在此追加，例如：caseLibraryTool(orgId),
   ];
 }

@@ -5,6 +5,40 @@ import { agentAvatar } from '@/lib/avatar';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { ThinkingBlocks } from '@/components/ResearchThinking';
 
+/** 站内「重新规划」弹窗（替代浏览器原生 prompt）。留空＝让 AI 直接重规划。 */
+function ReplanDialog({ hint, onClose, onSubmit }: { hint: string; onClose: () => void; onSubmit: (note?: string) => void }) {
+  const [note, setNote] = useState('');
+  const submit = () => onSubmit(note.trim() || undefined);
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/30 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div className="ios26-card w-full max-w-md overflow-hidden rounded-[18px]" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-black/5 px-4 py-3 dark:border-white/10">
+          <h3 className="text-[14px] font-black text-[var(--ios26-text)]">重新规划</h3>
+          <button onClick={onClose} className="ios26-icon-button rounded-[10px] p-1.5 text-neutral-400"><X size={15} /></button>
+        </div>
+        <div className="px-4 py-3.5">
+          <p className="mb-2 text-[12px] text-[var(--ios26-muted)]">{hint}</p>
+          <textarea
+            autoFocus
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(); }}
+            rows={3}
+            placeholder="例如：多关注竞品定价与政策风险；留空＝让 AI 直接重新规划"
+            className="ios26-command w-full resize-none rounded-[12px] px-3 py-2 text-[13px] text-[var(--ios26-text)] outline-none placeholder:text-neutral-400"
+          />
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t border-black/5 px-4 py-3 dark:border-white/10">
+          <button onClick={onClose} className="ios26-chip rounded-[10px] px-3 py-1.5 text-[12px] font-bold text-neutral-500">取消</button>
+          <button onClick={submit} className="ios26-primary flex items-center gap-1.5 rounded-[10px] px-3.5 py-1.5 text-[12px] font-bold">
+            <RefreshCw size={12} /> 重新规划
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Deep research 计划卡（内联在对话流里，非弹窗）。
  * phase: planning(规划中) → plan(计划卡, 可编辑/确认/重规划) → running(实时调研过程)。
@@ -17,6 +51,7 @@ export function ResearchInlineCard() {
   const cancelResearch = useWorkstationStore((s) => s.cancelResearch);
 
   const [steps, setSteps] = useState<{ id: number; dimension?: string; question: string; why?: string }[]>([]);
+  const [replanOpen, setReplanOpen] = useState(false);
 
   useEffect(() => {
     if (research.plan) setSteps(research.plan.steps.map((s) => ({ ...s })));
@@ -34,10 +69,6 @@ export function ResearchInlineCard() {
     if (!clean.length) return;
     setResearchPlan({ ...research.plan, steps: clean });
     void confirmResearch();
-  };
-  const replan = () => {
-    const note = prompt('想怎么调整这个研究计划？（留空＝让 AI 重新规划）')?.trim();
-    void replanResearch(note || undefined);
   };
 
   return (
@@ -131,7 +162,7 @@ export function ResearchInlineCard() {
         {/* 脚：计划态操作 */}
         {research.phase === 'plan' && (
           <div className="flex items-center justify-end gap-2 border-t border-black/8 px-3.5 py-2.5 dark:border-white/12">
-            <button onClick={replan} className="ios26-chip flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[12px] font-bold">
+            <button onClick={() => setReplanOpen(true)} className="ios26-chip flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[12px] font-bold">
               <RefreshCw size={12} /> 重新规划
             </button>
             <button onClick={start} className="ios26-primary flex items-center gap-1.5 rounded-[10px] px-3.5 py-1.5 text-[12px] font-bold">
@@ -140,6 +171,13 @@ export function ResearchInlineCard() {
           </div>
         )}
       </div>
+      {replanOpen && (
+        <ReplanDialog
+          hint="想怎么调整这个研究计划？告诉 AI 你的侧重，它会据此重出计划。"
+          onClose={() => setReplanOpen(false)}
+          onSubmit={(note) => { setReplanOpen(false); void replanResearch(note); }}
+        />
+      )}
     </div>
   );
 }
@@ -156,6 +194,7 @@ export function DueDiligenceInlineCard() {
   const cancelDueDiligence = useWorkstationStore((s) => s.cancelDueDiligence);
 
   const [active, setActive] = useState(0);
+  const [replanOpen, setReplanOpen] = useState(false);
   useEffect(() => {
     if (active >= dd.plans.length) setActive(0);
   }, [dd.plans.length, active]);
@@ -183,10 +222,6 @@ export function DueDiligenceInlineCard() {
     if (!p) return;
     const nid = Math.max(0, ...p.plan.steps.map((s) => s.id)) + 1;
     setDueDiligencePlan(agentId, { ...p.plan, steps: [...p.plan.steps, { id: nid, question: '' }] });
-  };
-  const replan = () => {
-    const note = prompt('想怎么调整这 5 份尽调计划？（留空＝让 AI 重新规划）')?.trim();
-    void replanDueDiligence(note || undefined);
   };
 
   return (
@@ -315,7 +350,7 @@ export function DueDiligenceInlineCard() {
         {/* 脚：计划态操作 */}
         {dd.phase === 'plan' && (
           <div className="flex items-center justify-end gap-2 border-t border-black/8 px-3.5 py-2.5 dark:border-white/12">
-            <button onClick={replan} className="ios26-chip flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[12px] font-bold">
+            <button onClick={() => setReplanOpen(true)} className="ios26-chip flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[12px] font-bold">
               <RefreshCw size={12} /> 重新规划
             </button>
             <button onClick={() => void confirmDueDiligence()} className="ios26-primary flex items-center gap-1.5 rounded-[10px] px-3.5 py-1.5 text-[12px] font-bold">
@@ -324,6 +359,13 @@ export function DueDiligenceInlineCard() {
           </div>
         )}
       </div>
+      {replanOpen && (
+        <ReplanDialog
+          hint="想怎么调整这 5 份尽调计划？告诉 AI 你的侧重，它会据此重出计划。"
+          onClose={() => setReplanOpen(false)}
+          onSubmit={(note) => { setReplanOpen(false); void replanDueDiligence(note); }}
+        />
+      )}
     </div>
   );
 }

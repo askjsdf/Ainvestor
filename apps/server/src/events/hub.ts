@@ -115,7 +115,13 @@ class EventHub {
       case 'agent.output': {
         const r = e.report;
         // 计费：报告落库变 ready 即扣 5（按 reportId 幂等，一份只扣一次；失败不会到这里）
-        if (r.status === 'ready') void chargeForReport(r.projectId, r.id, r.title);
+        if (r.status === 'ready') {
+          void chargeForReport(r.projectId, r.id, r.title);
+          // 阶段报告落定 → 触发「项目笔记」增量更新（debounce 合并一批；动态 import 避免循环依赖）
+          void import('../runtime/notes').then((m) => m.scheduleNotesUpdate(r.projectId)).catch(() => {});
+        } else if (r.status === 'error') {
+          void import('../analytics').then((m) => m.track('report.failed', { projectId: r.projectId, props: { agentId: r.agentId, title: r.title } })).catch(() => {});
+        }
         const kind = r.kind ?? 'report';
         const [existing] = await db
           .select({ id: schema.reports.id })

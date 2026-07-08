@@ -7,9 +7,44 @@ import { requireAuth, hashPassword, verifyPassword } from '../auth';
 import { uid } from '../lib';
 import { reloadModel } from '../runtime/orchestrator';
 import { getCredits, getLedger } from '../billing';
+import { getInvestmentPrefs, setInvestmentPrefs } from '../runtime/prefs';
+import { getSectors, setSectors } from '../runtime/sectors';
+import { trackActions } from '../analytics';
 
 const app = new Hono();
 app.use('*', requireAuth);
+app.use('*', trackActions);
+
+// 赛道记忆（账号级）：读
+app.get('/sectors', async (c) => {
+  const { orgId } = c.get('auth');
+  return c.json({ sectors: await getSectors(orgId) });
+});
+
+// 赛道记忆：覆盖保存（设置页管理）
+const sectorsSchema = z.object({ sectors: z.array(z.string()) });
+app.put('/sectors', async (c) => {
+  const { orgId } = c.get('auth');
+  const body = sectorsSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  return c.json({ sectors: await setSectors(orgId, body.data.sectors) });
+});
+
+// 投资偏好（账号级，纯 markdown）：读（未设置→默认模板）
+app.get('/investment-prefs', async (c) => {
+  const { orgId } = c.get('auth');
+  return c.json({ markdown: await getInvestmentPrefs(orgId) });
+});
+
+// 投资偏好：保存
+const prefsSchema = z.object({ markdown: z.string() });
+app.put('/investment-prefs', async (c) => {
+  const { orgId } = c.get('auth');
+  const body = prefsSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  await setInvestmentPrefs(orgId, body.data.markdown);
+  return c.json({ markdown: await getInvestmentPrefs(orgId) });
+});
 
 function pickString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';

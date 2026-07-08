@@ -14,6 +14,9 @@ import type {
   Blocker,
   Run,
   ChatMessage,
+  Conversation,
+  ProjectNotes,
+  NoteItem,
   AgentId,
   EventHandler,
   Unsubscribe,
@@ -177,6 +180,28 @@ export interface AInvestorClient {
   sendTeamMessage(projectId: string, text: string, mentions?: AgentId[], refs?: MessageRefs): Promise<void>;
   /** 私聊某专家（独立上下文、多轮记忆） */
   sendPrivateMessage(projectId: string, agentId: AgentId, text: string, refs?: MessageRefs): Promise<void>;
+  /** 自定义群聊：列出本项目的用户自建对话 */
+  listConversations(projectId: string): Promise<Conversation[]>;
+  /** 自定义群聊：新建（拉若干专家开新对话），返回会话 */
+  createConversation(projectId: string, title: string, members: AgentId[]): Promise<Conversation>;
+  /** 自定义群聊：发言（无 @ → 全体成员依次答；@ → 仅被 @ 的成员） */
+  sendConversationMessage(projectId: string, conversationId: string, text: string, mentions?: AgentId[], refs?: MessageRefs): Promise<void>;
+  /** 自定义群聊：删除（连同消息） */
+  deleteConversation(projectId: string, conversationId: string): Promise<void>;
+
+  // ---- 项目笔记（Memory） ----
+  /** 读笔记（已接受正文 + 待确认建议 + 红点） */
+  getNotes(projectId: string): Promise<ProjectNotes>;
+  /** 用户替换正文（增删改/排序/切换不纳入打分） */
+  saveNotes(projectId: string, items: NoteItem[]): Promise<ProjectNotes>;
+  /** 追加一条正文（报告划词加入 / 手动新增） */
+  addNoteItem(projectId: string, text: string, source?: NoteItem['source']): Promise<ProjectNotes>;
+  /** 接受一条 AI 建议（可带修改文本）→ 进正文 */
+  acceptNotePending(projectId: string, itemId: string, text?: string): Promise<ProjectNotes>;
+  /** 拒绝一条 AI 建议 */
+  rejectNotePending(projectId: string, itemId: string): Promise<ProjectNotes>;
+  /** 清红点（用户已查看笔记） */
+  markNotesSeen(projectId: string): Promise<void>;
   /** 用户介入（解决阻塞/暂停/终止/重跑） */
   intervene(intervention: Intervention): Promise<void>;
 
@@ -189,11 +214,22 @@ export interface AInvestorClient {
   changePassword(oldPassword: string, newPassword: string): Promise<void>;
   /** 积分：余额 + 流水明细 */
   getCredits(): Promise<CreditsData>;
+  /** 投资偏好（账号级 markdown）：读（未设置返回默认模板） */
+  getInvestmentPrefs(): Promise<string>;
+  /** 投资偏好：保存 */
+  updateInvestmentPrefs(markdown: string): Promise<string>;
+  /** 赛道记忆：读（新建项目输入过的赛道） */
+  getSectors(): Promise<string[]>;
+  /** 赛道记忆：覆盖保存（设置页管理） */
+  updateSectors(sectors: string[]): Promise<string[]>;
   getModelConfig(): Promise<ModelConfig>;
   updateModelConfig(input: UpdateModelInput): Promise<void>;
 
   // ---- 全局知识库（静态展示） ----
   getKnowledgeBase(): Promise<KbData>;
+
+  // ---- 前端行为埋点上报（批量，fire-and-forget） ----
+  sendAnalytics(events: { event: string; projectId?: string; sessionId?: string; props?: Record<string, unknown> }[]): Promise<void>;
 
   // ---- 实时事件订阅（WS 抽象） ----
   subscribe(projectId: string, handler: EventHandler): Unsubscribe;

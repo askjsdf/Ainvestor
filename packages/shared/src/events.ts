@@ -237,6 +237,14 @@ export interface PipelineAutoEvent {
   at: string;
 }
 
+/** 项目笔记变动（起草/AI 建议/接受/编辑）→ 前端刷新笔记 + 红点 */
+export interface NotesUpdatedEvent {
+  type: 'notes.updated';
+  projectId: string;
+  notes: import('./domain').ProjectNotes;
+  at: string;
+}
+
 /** 所有下行事件的联合类型 */
 export type AgentEvent =
   | RunStartedEvent
@@ -260,6 +268,7 @@ export type AgentEvent =
   | ResearchThinkingEvent
   | DueDiligencePlanEvent
   | PipelineAutoEvent
+  | NotesUpdatedEvent
   | ErrorEvent;
 
 export type AgentEventType = AgentEvent['type'];

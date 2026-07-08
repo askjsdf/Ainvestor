@@ -8,6 +8,9 @@ import type {
   Deliverable,
   Blocker,
   ChatMessage,
+  Conversation,
+  ProjectNotes,
+  NoteItem,
   AgentRuntime,
   AgentEvent,
   AgentId,
@@ -57,6 +60,14 @@ interface WorkstationState {
   teamChat: ChatMessage[];
   /** 每个专家的私聊消息（独立上下文），key=agentId */
   privateChats: Record<string, ChatMessage[]>;
+  /** 用户自建的自定义群聊（含标题/成员），时间倒序 */
+  customConversations: Conversation[];
+  /** 每个自定义群聊的消息，key=conversationId */
+  customChats: Record<string, ChatMessage[]>;
+  /** 当前激活的自定义群聊 id；非空时聊天区显示该群聊（优先于 focusedAgentId） */
+  activeConvId: string | null;
+  /** 项目笔记（Memory）：已接受正文 + 待确认建议 + 红点 */
+  notes: ProjectNotes;
   /** 当前打开私聊面板的专家；null=未打开（看团队群聊） */
   focusedAgentId: AgentId | null;
   agentCards: AgentCard[];
@@ -134,6 +145,24 @@ interface WorkstationState {
   sendTeamMessage: (text: string, mentions?: AgentId[], refs?: MessageRefs) => Promise<void>;
   /** 私聊某专家 */
   sendPrivateMessage: (agentId: AgentId, text: string, refs?: MessageRefs) => Promise<void>;
+  /** 自定义群聊：新建（拉若干专家开新对话），成功后激活该会话 */
+  createConversation: (title: string, members: AgentId[]) => Promise<void>;
+  /** 自定义群聊：在当前激活会话发言 */
+  sendConversationMessage: (text: string, mentions?: AgentId[], refs?: MessageRefs) => Promise<void>;
+  /** 自定义群聊：删除（当前激活的若被删则回到综合对话） */
+  deleteConversation: (convId: string) => Promise<void>;
+  /** 激活某自定义群聊（null=退出，回到综合/私聊） */
+  setActiveConversation: (convId: string | null) => void;
+  /** 项目笔记：替换正文（增删改/切换不纳入打分） */
+  saveNotes: (items: NoteItem[]) => Promise<void>;
+  /** 项目笔记：追加一条正文（划词加入 / 手动） */
+  addNoteItem: (text: string, source?: NoteItem['source']) => Promise<void>;
+  /** 项目笔记：接受 AI 建议（可带修改） */
+  acceptNote: (itemId: string, text?: string) => Promise<void>;
+  /** 项目笔记：拒绝 AI 建议 */
+  rejectNote: (itemId: string) => Promise<void>;
+  /** 项目笔记：清红点（用户查看后） */
+  markNotesSeen: () => Promise<void>;
   resolveBlocker: (blockerId: string) => Promise<void>;
   uploadSource: (file: File) => Promise<void>;
   /** 批量上传多份资料（逐个顺序上传，返回失败的文件名列表） */
@@ -149,19 +178,22 @@ interface WorkstationState {
 
 let unsub: Unsubscribe | null = null;
 
-/** 把整片消息按会话分桶 */
+/** 把整片消息按会话分桶（团队 / 私聊 / 自定义群聊） */
 function bucketize(projectId: string, msgs: ChatMessage[]): {
   teamChat: ChatMessage[];
   privateChats: Record<string, ChatMessage[]>;
+  customChats: Record<string, ChatMessage[]>;
 } {
   const teamChat: ChatMessage[] = [];
   const privateChats: Record<string, ChatMessage[]> = {};
+  const customChats: Record<string, ChatMessage[]> = {};
   for (const m of msgs) {
     const { kind, agentId } = parseConversationId(projectId, m.conversationId);
     if (kind === 'team') teamChat.push(m);
+    else if (kind === 'custom') (customChats[m.conversationId] ??= []).push(m);
     else if (agentId) (privateChats[agentId] ??= []).push(m);
   }
-  return { teamChat, privateChats };
+  return { teamChat, privateChats, customChats };
 }
 
 export const useWorkstationStore = create<WorkstationState>()(
@@ -176,6 +208,10 @@ export const useWorkstationStore = create<WorkstationState>()(
     blockers: [],
     teamChat: [],
     privateChats: {},
+    customConversations: [],
+    customChats: {},
+    activeConvId: null,
+    notes: { items: [], pending: [], unseen: false },
     focusedAgentId: null,
     agentCards: [],
     loading: false,
@@ -198,13 +234,17 @@ export const useWorkstationStore = create<WorkstationState>()(
         s.blockers = [];
         s.teamChat = [];
         s.privateChats = {};
+        s.customConversations = [];
+        s.customChats = {};
+        s.activeConvId = null;
+        s.notes = { items: [], pending: [], unseen: false };
         s.focusedAgentId = null;
         s.agentCards = [];
         s.dd = { phase: 'idle', title: '', plans: [], runningAgentId: null, thinking: [], feed: [] };
         s.autoPipeline = false;
       });
 
-      const [project, sources, run, reports, deliverables, blockers, chat] = await Promise.all([
+      const [project, sources, run, reports, deliverables, blockers, chat, conversations, notes] = await Promise.all([
         client.getProject(projectId),
         client.listSources(projectId),
         client.getRun(projectId),
@@ -212,9 +252,11 @@ export const useWorkstationStore = create<WorkstationState>()(
         client.listDeliverables(projectId),
         client.listBlockers(projectId),
         client.listChat(projectId),
+        client.listConversations(projectId),
+        client.getNotes(projectId),
       ]);
 
-      const { teamChat, privateChats } = bucketize(projectId, chat);
+      const { teamChat, privateChats, customChats } = bucketize(projectId, chat);
 
       set((s) => {
         s.project = project;
@@ -225,9 +267,12 @@ export const useWorkstationStore = create<WorkstationState>()(
         s.blockers = blockers;
         s.teamChat = teamChat;
         s.privateChats = privateChats;
+        s.customConversations = conversations;
+        s.customChats = customChats;
+        s.notes = notes;
         // 历史完成报告恢复为团队卡片（仅团队产出，私聊产出不进卡片流）
         s.agentCards = reports
-          .filter((r) => r.status === 'ready' && !isPrivateReport(projectId, r))
+          .filter((r) => r.status === 'ready' && !isScopedReport(projectId, r))
           .map((r) => ({
             key: r.id,
             agentId: r.agentId,
@@ -371,6 +416,77 @@ export const useWorkstationStore = create<WorkstationState>()(
       if (pid) await client.sendPrivateMessage(pid, agentId, text, refs);
     },
 
+    createConversation: async (title, members) => {
+      const pid = get().projectId;
+      if (!pid) return;
+      const conv = await client.createConversation(pid, title, members);
+      set((s) => {
+        s.customConversations.unshift(conv);
+        s.customChats[conv.id] = [];
+        s.activeConvId = conv.id; // 新建后直接进入
+        s.focusedAgentId = null;
+      });
+    },
+
+    sendConversationMessage: async (text, mentions, refs) => {
+      const pid = get().projectId;
+      const convId = get().activeConvId;
+      if (pid && convId) await client.sendConversationMessage(pid, convId, text, mentions, refs);
+    },
+
+    deleteConversation: async (convId) => {
+      const pid = get().projectId;
+      if (!pid) return;
+      await client.deleteConversation(pid, convId);
+      set((s) => {
+        s.customConversations = s.customConversations.filter((c) => c.id !== convId);
+        delete s.customChats[convId];
+        if (s.activeConvId === convId) s.activeConvId = null; // 回到综合对话
+      });
+    },
+
+    setActiveConversation: (convId) =>
+      set((s) => {
+        s.activeConvId = convId;
+        if (convId) s.focusedAgentId = null; // 群聊与专家私聊互斥
+      }),
+
+    saveNotes: async (items) => {
+      const pid = get().projectId;
+      if (!pid) return;
+      set((s) => { s.notes.items = items; }); // 乐观更新
+      const n = await client.saveNotes(pid, items);
+      set((s) => { s.notes = n; });
+    },
+
+    addNoteItem: async (text, source) => {
+      const pid = get().projectId;
+      if (!pid) return;
+      const n = await client.addNoteItem(pid, text, source);
+      set((s) => { s.notes = n; });
+    },
+
+    acceptNote: async (itemId, text) => {
+      const pid = get().projectId;
+      if (!pid) return;
+      const n = await client.acceptNotePending(pid, itemId, text);
+      set((s) => { s.notes = n; });
+    },
+
+    rejectNote: async (itemId) => {
+      const pid = get().projectId;
+      if (!pid) return;
+      const n = await client.rejectNotePending(pid, itemId);
+      set((s) => { s.notes = n; });
+    },
+
+    markNotesSeen: async () => {
+      const pid = get().projectId;
+      if (!pid || !get().notes.unseen) return;
+      set((s) => { s.notes.unseen = false; }); // 乐观清红点
+      await client.markNotesSeen(pid);
+    },
+
     renameProject: async (name) => {
       const pid = get().projectId;
       if (!pid) return;
@@ -422,6 +538,7 @@ export const useWorkstationStore = create<WorkstationState>()(
     setFocusedAgent: (id) =>
       set((s) => {
         s.focusedAgentId = id;
+        s.activeConvId = null; // 切到综合/专家私聊 → 退出自定义群聊
       }),
 
     // ============== 事件归约（后端如何驱动前端） ==============
@@ -455,6 +572,11 @@ export const useWorkstationStore = create<WorkstationState>()(
             },
           }));
         });
+        return;
+      }
+      // 项目笔记变动（起草/AI 建议/接受）→ 刷新笔记 + 红点
+      if (e.type === 'notes.updated') {
+        set((s) => { s.notes = e.notes; });
         return;
       }
       // 一键全流程：自动驾驶状态
@@ -556,8 +678,8 @@ export const useWorkstationStore = create<WorkstationState>()(
             break;
           }
           case 'agent.status': {
-            // 私聊里的状态不驱动团队办公室（团队视图不该因 1:1 私聊而显示该专家忙碌）
-            if (e.conversationId && parseConversationId(pid, e.conversationId).kind === 'private') break;
+            // 私聊/自定义群聊里的状态不驱动团队办公室（团队视图不该因非团队会话而显示该专家忙碌）
+            if (e.conversationId && parseConversationId(pid, e.conversationId).kind !== 'team') break;
             const rt = s.agentRuntimes[e.agentId];
             if (rt) {
               rt.status = e.status;
@@ -570,7 +692,11 @@ export const useWorkstationStore = create<WorkstationState>()(
           case 'agent.token': {
             if (e.target === 'chat') {
               const { kind, agentId } = parseConversationId(pid, e.conversationId ?? '');
-              const bucket = kind === 'team' ? s.teamChat : agentId ? s.privateChats[agentId] : undefined;
+              const bucket =
+                kind === 'team' ? s.teamChat
+                : kind === 'custom' ? s.customChats[e.conversationId ?? '']
+                : agentId ? s.privateChats[agentId]
+                : undefined;
               const msg = bucket?.find((m) => m.id === e.targetId);
               if (msg) msg.content += e.delta;
             } else {
@@ -610,7 +736,7 @@ export const useWorkstationStore = create<WorkstationState>()(
               );
             }
             // 卡片完全由报告生命周期驱动；私聊产出不进团队卡片流
-            if (isPrivateReport(pid, e.report)) break;
+            if (isScopedReport(pid, e.report)) break;
             const workingIdx = s.agentCards.findIndex(
               (c) => c.agentId === report.agentId && c.status === 'working',
             );
@@ -647,7 +773,11 @@ export const useWorkstationStore = create<WorkstationState>()(
           case 'meeting.message': {
             const msg = e.message;
             const { kind, agentId } = parseConversationId(pid, msg.conversationId);
-            const bucket = kind === 'team' ? s.teamChat : agentId ? (s.privateChats[agentId] ??= []) : null;
+            const bucket =
+              kind === 'team' ? s.teamChat
+              : kind === 'custom' ? (s.customChats[msg.conversationId] ??= [])
+              : agentId ? (s.privateChats[agentId] ??= [])
+              : null;
             if (!bucket) break;
             const idx = bucket.findIndex((m) => m.id === msg.id);
             if (idx >= 0) bucket[idx] = msg;
@@ -689,8 +819,8 @@ export const useWorkstationStore = create<WorkstationState>()(
   })),
 );
 
-/** 报告是否属于某私聊（conversationId 为 private） */
-function isPrivateReport(projectId: string, r: Report): boolean {
+/** 报告是否属于某"独立会话"（私聊 / 自定义群聊）——这类产出不进团队办公室卡片流 */
+function isScopedReport(projectId: string, r: Report): boolean {
   if (!r.conversationId) return false;
-  return parseConversationId(projectId, r.conversationId).kind === 'private';
+  return parseConversationId(projectId, r.conversationId).kind !== 'team';
 }

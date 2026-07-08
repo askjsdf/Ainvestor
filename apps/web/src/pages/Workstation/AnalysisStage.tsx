@@ -6,8 +6,9 @@ import { ChatPane } from './ChatPane';
 import { DocView } from './DocView';
 import { ChatComposer } from './ChatComposer';
 import { OverviewView } from './OverviewView';
+import { NotesView } from './NotesView';
 
-export type AnalysisMode = 'overview' | 'office' | 'chat';
+export type AnalysisMode = 'overview' | 'office' | 'chat' | 'notes';
 
 interface Props {
   openReport: Report | null;
@@ -20,7 +21,9 @@ interface Props {
 export function AnalysisStage({ openReport, onCloseReport, onOpenReport, mode, onModeChange }: Props) {
   const sendTeamMessage = useWorkstationStore((s) => s.sendTeamMessage);
   const sendPrivateMessage = useWorkstationStore((s) => s.sendPrivateMessage);
+  const sendConversationMessage = useWorkstationStore((s) => s.sendConversationMessage);
   const focusedAgentId = useWorkstationStore((s) => s.focusedAgentId);
+  const activeConvId = useWorkstationStore((s) => s.activeConvId);
   const runStatus = useWorkstationStore((s) => s.run?.status);
 
   // 工作流开始 → 自动切到聊天视图，方便用户看 agent 卡片
@@ -28,8 +31,9 @@ export function AnalysisStage({ openReport, onCloseReport, onOpenReport, mode, o
     if (runStatus === 'running') onModeChange('chat');
   }, [runStatus, onModeChange]);
 
-  // 私聊 Tab 激活（聊天视图 + 聚焦某专家）→ 命令栏发私聊；否则发团队
-  const privateActive = mode === 'chat' && !!focusedAgentId;
+  // 聊天视图下：自定义群聊激活 → 发群聊；聚焦专家 → 发私聊；否则发团队
+  const customActive = mode === 'chat' && !!activeConvId;
+  const privateActive = mode === 'chat' && !activeConvId && !!focusedAgentId;
 
   return (
     <div className="relative flex flex-1 flex-col overflow-hidden">
@@ -39,6 +43,8 @@ export function AnalysisStage({ openReport, onCloseReport, onOpenReport, mode, o
           <DocView report={openReport} onBack={onCloseReport} />
         ) : mode === 'overview' ? (
           <OverviewView />
+        ) : mode === 'notes' ? (
+          <NotesView />
         ) : mode === 'office' ? (
           <OfficeView onOpenConversation={() => onModeChange('chat')} />
         ) : (
@@ -46,10 +52,17 @@ export function AnalysisStage({ openReport, onCloseReport, onOpenReport, mode, o
         )}
       </div>
 
-      {/* 命令栏（总览页不显示，避免与总览操作冲突） */}
-      {!openReport && mode !== 'overview' && (
+      {/* 命令栏（总览/笔记页不显示） */}
+      {!openReport && mode !== 'overview' && mode !== 'notes' && (
         <div className="px-4 py-3">
-          {privateActive && focusedAgentId ? (
+          {customActive && activeConvId ? (
+            <ChatComposer
+              key={activeConvId}
+              enableMentions
+              placeholder="在此群聊发言（@ 指定成员，不 @ 则全体依次作答；回形针引用资料/报告）…"
+              onSend={(text, mentions, refs) => void sendConversationMessage(text, mentions, refs)}
+            />
+          ) : privateActive && focusedAgentId ? (
             <ChatComposer
               key={focusedAgentId}
               placeholder={`问 ${AGENTS[focusedAgentId]?.nickname ?? '专家'} 点什么（回形针可引用资料/报告）…`}

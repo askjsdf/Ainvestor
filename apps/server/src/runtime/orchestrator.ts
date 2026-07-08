@@ -29,8 +29,10 @@ import { eventHub } from '../events/hub';
 import { db, schema } from '../db';
 import { config } from '../config';
 import { uid } from '../lib';
+import { wrapModelForCost } from '../analytics/modelCost';
+import { enterProjectCtx } from '../analytics/costctx';
 import { WorkflowRunner, type RunnerOpts } from './runner';
-import { ensureTeamConversation, ensurePrivateConversation } from './conversations';
+import { ensureTeamConversation, ensurePrivateConversation, getConversation } from './conversations';
 import { buildProjectContext, loadSourcesText, loadRefsText, loadProjectRow } from './context';
 import { runBackgroundCheck, refreshOverviewModules } from './overview';
 import { advanceStage, gotoStage, stageGateReason, setStageCursor, stageHasArtifact } from './pipeline';
@@ -55,7 +57,7 @@ function makeOpts(baseURL: string, provider: string): RunnerOpts {
   };
 }
 
-let _model = createModel(config.llm);
+let _model = wrapModelForCost(createModel(config.llm));
 let _runner = new WorkflowRunner(_model, makeOpts(config.llm.baseURL, config.llm.provider));
 // eslint-disable-next-line no-console
 console.log(`[orchestrator] LLM = ${_model ? config.llm.provider + ':' + config.llm.model : 'MOCK(无 LLM)'}`);
@@ -63,7 +65,7 @@ console.log(`[orchestrator] LLM = ${_model ? config.llm.provider + ':' + config.
 /** 运行时热切换模型（设置页保存后立即生效，无需重启） */
 export function reloadModel(cfg: { provider: string; model: string; apiKey: string; baseURL: string }) {
   const opts = makeOpts(cfg.baseURL, cfg.provider);
-  _model = createModel(cfg);
+  _model = wrapModelForCost(createModel(cfg));
   _runner = new WorkflowRunner(_model, opts);
   // eslint-disable-next-line no-console
   console.log(`[orchestrator] 模型已切换 → ${cfg.provider}:${cfg.model} | local=${!opts.parallel} maxTokens=${opts.maxTokens}`);
@@ -111,6 +113,7 @@ async function streamAgentMessage(
 
 /** 右侧按钮触发固定工作流 */
 export async function runWorkflow(projectId: string, workflowId: string): Promise<void> {
+  enterProjectCtx(projectId); // 成本归因：本流程内 LLM/搜索归到该项目
   if (busy.has(projectId)) {
     const msg: ChatMessage = { id: uid(), projectId, conversationId: teamConversationId(projectId), authorType: 'system', content: 'AInvestor正在处理上一项任务，请稍候…', createdAt: now() };
     await eventHub.emit({ type: 'chat.message', projectId, message: msg, at: now() });
@@ -302,6 +305,7 @@ async function runStageAuto(projectId: string, stage: string): Promise<void> {
 }
 
 export async function runFullPipeline(projectId: string): Promise<void> {
+  enterProjectCtx(projectId);
   if (!_model || busy.has(projectId)) return;
   fullStop.delete(projectId);
   busy.add(projectId);
@@ -347,6 +351,7 @@ export async function handleTeamMessage(
   mentions: AgentId[] = [],
   refs?: { sources?: string[]; reports?: string[] },
 ): Promise<void> {
+  enterProjectCtx(projectId);
   const convId = await ensureTeamConversation(projectId);
   const refsText = await loadRefsText(projectId, refs);
 
@@ -369,6 +374,43 @@ export async function handleTeamMessage(
   // 无 @ 或 @总监：总监决策
   if (directorTargeted) {
     await directorTurn(projectId, convId, text, refsText);
+  }
+}
+
+/**
+ * 自定义群聊消息入口（用户拉若干专家开的新对话）。
+ * - 不 @：全体成员依次回复；@ 某些成员：仅这些人回复（越界 @ 的忽略）。
+ * - 每位成员复用 expertReplyInTeam：可直接回答，也可自主产出报告（走计划卡→产出物→扣积分），与私聊一致。
+ * - 无总监编排、不触发固定流程：这是一个纯讨论/协作室。
+ */
+export async function handleCustomMessage(
+  projectId: string,
+  conversationId: string,
+  text: string,
+  mentions: AgentId[] = [],
+  refs?: { sources?: string[]; reports?: string[] },
+): Promise<void> {
+  enterProjectCtx(projectId);
+  const conv = await getConversation(projectId, conversationId);
+  if (!conv || conv.kind !== 'custom') return;
+  const members = (conv.members ?? []) as AgentId[];
+  if (!members.length) return;
+
+  const refsText = await loadRefsText(projectId, refs);
+  const refNote = refsText ? `\n（引用了 ${(refs?.sources?.length ?? 0) + (refs?.reports?.length ?? 0)} 个文件）` : '';
+  const userMsg: ChatMessage = {
+    id: uid(), projectId, conversationId, authorType: 'user',
+    mentions: mentions.length ? mentions : undefined, content: text + refNote, createdAt: now(),
+  };
+  await eventHub.emit({ type: 'chat.message', projectId, message: userMsg, at: now() });
+
+  // 被 @ 且是本会话成员的 → 仅这些人；无有效 @ → 全体成员
+  const targeted = mentions.filter((m) => members.includes(m));
+  const responders = targeted.length ? targeted : members;
+
+  // 顺序回复（可读；且 produceReportFromChat 内有 project 级 busy 锁，串行更稳）
+  for (const agentId of responders) {
+    await expertReplyInTeam(projectId, conversationId, agentId, text, refsText);
   }
 }
 
@@ -606,6 +648,7 @@ export async function handlePrivateMessage(
   text: string,
   refs?: { sources?: string[]; reports?: string[] },
 ): Promise<void> {
+  enterProjectCtx(projectId);
   const convId = await ensurePrivateConversation(projectId, agentId);
   const refsText = await loadRefsText(projectId, refs);
 

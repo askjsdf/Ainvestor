@@ -4,6 +4,7 @@ import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { hashPassword, verifyPassword, signTokens, verifyToken, requireAuth } from '../auth';
 import { uid } from '../lib';
+import { track } from '../analytics';
 
 const app = new Hono();
 
@@ -30,6 +31,7 @@ app.post('/login', async (c) => {
   const [s] = await db.select().from(schema.staff).where(eq(schema.staff.userId, u.id)).limit(1);
   const orgId = s?.orgId ?? 'org1';
   const tokens = await signTokens({ sub: u.id, orgId, role: u.role });
+  void track('user.logged_in', { userId: u.id, orgId });
   return c.json({ user: { ...userDTO(u), orgId }, ...tokens });
 });
 
@@ -72,6 +74,7 @@ app.post('/register', async (c) => {
     await db.insert(schema.staff).values({ id: uid(), orgId, userId, status: 'active' });
     const [u] = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
     const tokens = await signTokens({ sub: userId, orgId, role: 'im' });
+    void track('user.registered', { userId, orgId, props: { invite: code } });
     return c.json({ user: { ...userDTO(u), orgId }, ...tokens });
   } catch (err) {
     // 建号失败 → 释放邀请码，避免白白作废

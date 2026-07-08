@@ -20,7 +20,8 @@ export async function initSchema(pg: PGlite): Promise<void> {
   await pg.exec(`
     CREATE TABLE IF NOT EXISTS organizations (
       id text PRIMARY KEY, name text NOT NULL, type text NOT NULL DEFAULT 'VC',
-      credits integer NOT NULL DEFAULT 500,
+      credits integer NOT NULL DEFAULT 500, investment_prefs text,
+      sectors jsonb NOT NULL DEFAULT '[]',
       created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE IF NOT EXISTS credit_ledger (
@@ -32,8 +33,15 @@ export async function initSchema(pg: PGlite): Promise<void> {
     CREATE TABLE IF NOT EXISTS users (
       id text PRIMARY KEY, name text NOT NULL, email text NOT NULL UNIQUE,
       password_hash text NOT NULL, role text NOT NULL DEFAULT 'im',
-      avatar text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now()
+      avatar text NOT NULL DEFAULT '', last_active_at timestamptz, created_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE TABLE IF NOT EXISTS analytics_events (
+      id text PRIMARY KEY, ts timestamptz NOT NULL DEFAULT now(),
+      org_id text, user_id text, event text NOT NULL,
+      source text NOT NULL DEFAULT 'server', project_id text, props jsonb
+    );
+    CREATE INDEX IF NOT EXISTS analytics_ts_idx ON analytics_events(ts);
+    CREATE INDEX IF NOT EXISTS analytics_event_idx ON analytics_events(event);
     CREATE TABLE IF NOT EXISTS staff (
       id text PRIMARY KEY, org_id text NOT NULL, user_id text NOT NULL,
       status text NOT NULL DEFAULT 'active', joined_at timestamptz NOT NULL DEFAULT now()
@@ -45,6 +53,7 @@ export async function initSchema(pg: PGlite): Promise<void> {
       stage text NOT NULL DEFAULT 'bp', risk_level text NOT NULL DEFAULT 'medium',
       ai_confidence integer NOT NULL DEFAULT 0, description text NOT NULL DEFAULT '',
       fact_card text, overview jsonb, current_stage text,
+      note jsonb, note_pending jsonb, note_unseen boolean NOT NULL DEFAULT false, note_updated_at timestamptz,
       owner_user_id text, owner_name text NOT NULL DEFAULT '',
       radar jsonb NOT NULL DEFAULT '[]', source_count integer NOT NULL DEFAULT 0,
       analyzed_percent integer NOT NULL DEFAULT 0, active_run_id text,
@@ -89,7 +98,7 @@ export async function initSchema(pg: PGlite): Promise<void> {
     );
     CREATE TABLE IF NOT EXISTS conversations (
       id text PRIMARY KEY, project_id text NOT NULL, kind text NOT NULL,
-      agent_id text, created_at timestamptz NOT NULL DEFAULT now()
+      agent_id text, title text, members jsonb, created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS conversations_project_idx ON conversations(project_id);
     CREATE TABLE IF NOT EXISTS chat_messages (
@@ -122,6 +131,8 @@ export async function initSchema(pg: PGlite): Promise<void> {
   await pg.exec(`
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS conversation_id text NOT NULL DEFAULT '';
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS mentions jsonb;
+    ALTER TABLE conversations ADD COLUMN IF NOT EXISTS title text;
+    ALTER TABLE conversations ADD COLUMN IF NOT EXISTS members jsonb;
     ALTER TABLE reports ADD COLUMN IF NOT EXISTS conversation_id text;
     ALTER TABLE deliverables ADD COLUMN IF NOT EXISTS conversation_id text;
     ALTER TABLE reports ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'report';
@@ -135,7 +146,14 @@ export async function initSchema(pg: PGlite): Promise<void> {
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS fact_card text;
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS overview jsonb;
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS current_stage text;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS note jsonb;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS note_pending jsonb;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS note_unseen boolean NOT NULL DEFAULT false;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS note_updated_at timestamptz;
     ALTER TABLE organizations ADD COLUMN IF NOT EXISTS credits integer NOT NULL DEFAULT 500;
+    ALTER TABLE organizations ADD COLUMN IF NOT EXISTS investment_prefs text;
+    ALTER TABLE organizations ADD COLUMN IF NOT EXISTS sectors jsonb NOT NULL DEFAULT '[]';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at timestamptz;
     CREATE INDEX IF NOT EXISTS chat_conversation_idx ON chat_messages(conversation_id);
     CREATE INDEX IF NOT EXISTS reports_lineage_idx ON reports(lineage_id);
   `);

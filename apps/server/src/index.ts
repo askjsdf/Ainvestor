@@ -1,6 +1,8 @@
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { and, eq, isNull } from 'drizzle-orm';
 import { config } from './config';
 import { bootstrapDb, db, schema } from './db';
@@ -11,6 +13,7 @@ import commandRoutes from './http/commands.routes';
 import settingsRoutes from './http/settings.routes';
 import kbRoutes from './http/kb.routes';
 import adminRoutes from './http/admin.routes';
+import analyticsRoutes from './http/analytics.routes';
 import { reloadModel } from './runtime/orchestrator';
 import { attachWs } from './ws/gateway';
 
@@ -54,13 +57,26 @@ app.use(
 
 app.get('/health', (c) => c.json({ ok: true, ts: Date.now() }));
 
+// 运营后台页面（单文件 HTML，同源托管；每次读取便于迭代）
+const ADMIN_HTML_PATH = fileURLToPath(new URL('../admin.html', import.meta.url));
+app.get('/admin', (c) => {
+  try {
+    return c.html(readFileSync(ADMIN_HTML_PATH, 'utf8'));
+  } catch {
+    return c.text('admin.html not found', 500);
+  }
+});
+
+// 具体前缀的路由必须在广义 '/api' 之前挂载，否则会被 commandRoutes 的 '*' requireAuth 中间件抢先拦截。
+// （admin 走 X-Admin-Token 而非 Bearer；settings/kb 也不应被积分闸拦截。）
 app.route('/api/auth', authRoutes);
+app.route('/api/admin', adminRoutes);
+app.route('/api/analytics', analyticsRoutes);
+app.route('/api/settings', settingsRoutes);
+app.route('/api/kb', kbRoutes);
 app.route('/api', projectRoutes);
 app.route('/api', runRoutes);
 app.route('/api', commandRoutes);
-app.route('/api/settings', settingsRoutes);
-app.route('/api/kb', kbRoutes);
-app.route('/api/admin', adminRoutes);
 
 function pickString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';

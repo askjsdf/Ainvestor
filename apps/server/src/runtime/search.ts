@@ -7,6 +7,8 @@
  */
 import type { SearchHit } from '@ainvestor/agents';
 import { config } from '../config';
+import { track } from '../analytics';
+import { currentProjectId } from '../analytics/costctx';
 
 const MIN_GAP_MS = 400; // 两次请求最小间隔
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -53,6 +55,7 @@ async function callBocha(query: string, count: number): Promise<SearchHit[]> {
       }))
       .filter((h: SearchHit) => h.url);
     console.log(`[search] "${query}" → ${hits.length} 命中`);
+    void track('search.called', { projectId: currentProjectId(), props: { provider: 'bocha' } });
     return hits;
   }
   console.warn(`[search] bocha 429 用尽重试 "${query}"`);

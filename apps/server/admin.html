@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AInvestor 运营后台</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<style>
+  :root{
+    --bg:#f6f6f7; --bg-soft:#fbfbfb; --text:#0a0a0c; --muted:#737373; --faint:#a9a9ad;
+    --border:rgba(18,18,20,.08); --border-strong:rgba(18,18,20,.13); --card:#fff;
+    --primary:#050505; --primary-hover:#171717; --chip:#eeeef0; --chip-text:#646466;
+    --shadow:0 12px 34px rgba(12,12,14,.05),0 2px 8px rgba(12,12,14,.035);
+    --green:#0a7c42; --red:#d92d20; --amber:#b25e09; --blue:#1f5fd0;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  a{color:var(--blue);text-decoration:none}
+  .hidden{display:none!important}
+  .muted{color:var(--muted)} .faint{color:var(--faint)}
+  input,select,textarea{font:inherit;color:var(--text);background:#fff;border:1px solid var(--border-strong);border-radius:11px;padding:9px 12px;outline:none;width:100%}
+  input:focus{border-color:rgba(0,0,0,.28)}
+  button{cursor:pointer;font:inherit;border:none;border-radius:11px;font-weight:700}
+  .btn{background:var(--primary);color:#fff;padding:9px 15px} .btn:hover{background:var(--primary-hover)}
+  .btn.sm{padding:6px 11px;font-size:12px;border-radius:9px}
+  .btn.ghost{background:#fff;color:var(--text);border:1px solid var(--border-strong)} .btn.ghost:hover{background:#f2f2f3}
+  .btn.tiny{padding:4px 9px;font-size:11px;border-radius:8px}
+  .chip{display:inline-block;background:var(--chip);color:var(--chip-text);border-radius:8px;padding:2px 8px;font-size:11px;font-weight:700}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow)}
+  .pad{padding:18px}
+  .err{color:var(--red);font-size:12px;min-height:16px}
+  /* login */
+  #login{min-height:100vh;display:flex;align-items:center;justify-content:center}
+  #login .box{width:340px}
+  #login h1{font-size:19px;margin:0 0 4px} #login p{margin:0 0 18px;font-size:12px}
+  /* shell */
+  header.top{position:sticky;top:0;z-index:10;background:rgba(246,246,247,.82);backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:12px 24px}
+  header.top .brand{font-weight:900;font-size:15px;letter-spacing:-.3px} header.top .brand small{color:var(--muted);font-weight:600;margin-left:8px}
+  main{max-width:1180px;margin:0 auto;padding:22px 24px 60px}
+  h2.sec{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin:22px 4px 10px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:12px}
+  .kpi{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px 16px}
+  .kpi .l{color:var(--muted);font-size:11px;margin-bottom:7px} .kpi .v{font-size:25px;font-weight:800;letter-spacing:-.6px}
+  .v.g{color:var(--green)} .v.r{color:var(--red)} .v.a{color:var(--amber)}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+  th{color:var(--muted);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.3px}
+  tbody tr:hover{background:#fafafb} tbody tr{cursor:pointer}
+  .tag{display:inline-block;padding:2px 8px;border-radius:7px;font-size:11px;font-weight:800}
+  .tag.low{background:rgba(217,45,32,.1);color:var(--red)} .tag.ok{background:rgba(10,124,66,.1);color:var(--green)}
+  .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+  .toolbar input{max-width:280px}
+  /* account page */
+  .acct-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .acct-head .who .em{font-size:18px;font-weight:900;letter-spacing:-.4px}
+  .snap{display:flex;gap:22px;margin-top:8px} .snap div{font-size:12px} .snap b{font-size:16px;font-weight:800;display:block}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:20px 0 16px}
+  .tab{background:#ececed;color:var(--muted);border-radius:10px;padding:7px 14px;font-weight:800;font-size:13px}
+  .tab.on{background:var(--primary);color:#fff}
+  .list .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 4px;border-bottom:1px solid var(--border)}
+  .list .row:last-child{border-bottom:none}
+  .row .t{font-weight:700} .row .s{color:var(--muted);font-size:12px}
+  .grp{margin-bottom:18px} .grp h4{font-size:13px;font-weight:800;margin:0 0 6px}
+  /* chat */
+  .chat-wrap{display:grid;grid-template-columns:280px 1fr;gap:16px;min-height:440px}
+  .conv-list{border-right:1px solid var(--border);padding-right:12px;max-height:600px;overflow:auto}
+  .conv-proj{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;margin:12px 4px 5px}
+  .conv{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;cursor:pointer}
+  .conv:hover{background:#f2f2f3} .conv.on{background:var(--primary);color:#fff} .conv.on .cc{color:rgba(255,255,255,.7)}
+  .conv .cc{color:var(--muted);font-size:11px}
+  .thread{max-height:600px;overflow:auto;padding:4px 6px}
+  .msg{margin-bottom:14px;display:flex;flex-direction:column}
+  .msg .nm{font-size:11px;color:var(--muted);margin-bottom:3px}
+  .msg .bub{max-width:82%;padding:9px 13px;border-radius:15px;white-space:pre-wrap;word-break:break-word}
+  .msg.user{align-items:flex-end} .msg.user .bub{background:var(--primary);color:#fff;border-bottom-right-radius:5px}
+  .msg.agent .bub{background:#fff;border:1px solid var(--border);border-bottom-left-radius:5px}
+  .msg.system{align-items:center} .msg.system .bub{background:var(--chip);color:var(--chip-text);font-size:12px;border-radius:12px}
+  /* timeline */
+  .day{margin-bottom:16px} .day h5{font-size:12px;font-weight:800;color:var(--muted);margin:0 0 6px}
+  .ev{display:flex;gap:10px;padding:6px 0;font-size:12px;align-items:baseline}
+  .ev .dot{width:7px;height:7px;border-radius:50%;background:var(--primary);flex:0 0 auto;margin-top:5px}
+  .ev .tm{color:var(--faint);width:44px;flex:0 0 auto}
+  /* modal */
+  #modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,10,12,.28);z-index:40;backdrop-filter:blur(3px)}
+  #modal .m{width:340px}
+  .rowend{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+  label{display:block;font-size:11px;color:var(--muted);margin:12px 0 4px;font-weight:600}
+</style>
+</head>
+<body>
+
+<div id="login" class="hidden">
+  <div class="box card pad">
+    <h1>AInvestor 运营后台</h1>
+    <p class="muted">输入管理员口令登录</p>
+    <input id="token" type="password" placeholder="管理员口令" onkeydown="if(event.key==='Enter')doLogin()" />
+    <div style="margin-top:12px"><button class="btn" style="width:100%" onclick="doLogin()">登录</button></div>
+    <div class="err" id="loginErr" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="brand" style="cursor:pointer" onclick="location.hash='#/'">AInvestor <small>运营后台</small></div>
+    <div><button class="btn ghost sm" onclick="reload()">刷新</button> <button class="btn ghost sm" onclick="logout()">退出</button></div>
+  </header>
+  <main id="view"></main>
+</div>
+
+<div id="modal" class="hidden"><div class="m card pad">
+  <h3 style="margin:0 0 4px">账号充值</h3>
+  <div class="muted" style="font-size:12px" id="mEmail"></div>
+  <label>充值积分数（可负数扣减）</label><input id="mAmount" type="number" value="500" />
+  <div class="err" id="mErr" style="margin-top:8px"></div>
+  <div class="rowend"><button class="btn ghost sm" onclick="closeModal()">取消</button><button class="btn sm" onclick="doGrant()">确认</button></div>
+</div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+let TOKEN=localStorage.getItem('ainv_admin_token')||'';
+let chart=null, ACCT=null, ACCTTAB='项目', CURCONV=null;
+
+async function api(p,o={}){
+  const res=await fetch('/api/admin'+p,{...o,headers:{'Content-Type':'application/json','X-Admin-Token':TOKEN,...(o.headers||{})}});
+  if(res.status===401||res.status===403){logout();throw new Error('未授权')}
+  if(!res.ok)throw new Error((await res.json().catch(()=>({}))).error||('HTTP '+res.status));
+  return res.json();
+}
+async function download(url,filename){
+  try{
+    const res=await fetch('/api/admin'+url,{headers:{'X-Admin-Token':TOKEN}});
+    if(!res.ok){alert('下载失败：'+res.status);return}
+    const blob=await res.blob(); const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob); a.download=filename||'download'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+  }catch(e){alert('下载失败：'+(e.message||e))}
+}
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=s=>s?new Date(s).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
+const fmtT=s=>s?new Date(s).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'';
+const day=s=>s?new Date(s).toLocaleDateString('zh-CN',{year:'numeric',month:'numeric',day:'numeric'}):'';
+
+/* ---- auth ---- */
+async function doLogin(){
+  const t=$('token').value.trim(); $('loginErr').textContent='';
+  try{
+    const res=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:t})});
+    if(!res.ok){$('loginErr').textContent=(await res.json().catch(()=>({}))).error||'登录失败';return}
+    TOKEN=t; localStorage.setItem('ainv_admin_token',t); enter();
+  }catch(e){$('loginErr').textContent=String(e.message||e)}
+}
+function logout(){localStorage.removeItem('ainv_admin_token');TOKEN='';$('app').classList.add('hidden');$('login').classList.remove('hidden')}
+function enter(){$('login').classList.add('hidden');$('app').classList.remove('hidden');route()}
+function reload(){route(true)}
+
+/* ---- router ---- */
+window.addEventListener('hashchange',()=>route());
+function route(force){
+  const m=location.hash.match(/^#\/a\/(.+)$/);
+  if(m) renderAccount(m[1]);
+  else renderDashboard(force);
+}
+
+/* ---- dashboard ---- */
+async function renderDashboard(){
+  ACCT=null; // 回到列表 → 清空当前账号态（下次进某账号从「项目」Tab 开始）
+  $('view').innerHTML='<div class="muted" style="padding:40px 0">加载中…</div>';
+  try{
+    const [ov,ts,acc]=await Promise.all([api('/overview'),api('/timeseries?days=30'),api('/accounts')]);
+    const kg=(title,items)=>'<h2 class="sec">'+title+'</h2><div class="kpis">'+items.map(([l,v,c])=>'<div class="kpi"><div class="l">'+l+'</div><div class="v '+(c||'')+'">'+v+'</div></div>').join('')+'</div>';
+    $('view').innerHTML=
+      kg('增长',[['总账号',ov.totalAccounts],['近7天新增',ov.newAccounts7d,'g'],['近30天新增',ov.newAccounts30d,'g']])
+      +kg('活跃',[['今日活跃',ov.activeToday,'a'],['7日活跃',ov.active7d,'a'],['30日活跃',ov.active30d,'a']])
+      +kg('产出',[['总项目',ov.totalProjects],['总报告',ov.totalReports],['近7天报告',ov.reports7d,'g']])
+      +kg('变现',[['已充值积分',ov.creditsGranted,'g'],['已消耗积分',ov.creditsSpent,'r'],['近7天积分不足拦截',ov.gateBlocks7d,ov.gateBlocks7d>0?'a':'']])
+      +kg('成本',[['LLM 总 token',(ov.totalTokens||0).toLocaleString()],['微信搜索次数(真金)',ov.wechatCalls||0,'a']])
+      +'<h2 class="sec">趋势（近 30 天）</h2><div class="card pad"><div id="chart" style="height:280px"></div></div>'
+      +'<h2 class="sec">账号</h2><div class="card pad"><div class="toolbar"><input id="search" placeholder="搜索邮箱 / 名称…" oninput="renderRows()"/></div><div style="overflow-x:auto"><table><thead><tr><th>邮箱</th><th>名称</th><th>积分</th><th>项目</th><th>报告</th><th>已耗积分</th><th>最近活跃</th><th>注册</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div>';
+    window.__ACC=acc.accounts; renderRows();
+    chart=echarts.init($('chart'));
+    chart.setOption({tooltip:{trigger:'axis'},legend:{data:['注册','报告产出','登录'],bottom:0,textStyle:{color:'#737373'}},grid:{left:38,right:18,top:16,bottom:36},
+      xAxis:{type:'category',data:ts.series.map(s=>s.date.slice(5)),axisLine:{lineStyle:{color:'#e2e2e4'}},axisLabel:{color:'#a9a9ad'}},
+      yAxis:{type:'value',splitLine:{lineStyle:{color:'#efeff0'}},axisLabel:{color:'#a9a9ad'}},
+      series:[{name:'注册',type:'line',smooth:true,symbol:'none',data:ts.series.map(s=>s.registrations),itemStyle:{color:'#0a7c42'}},
+        {name:'报告产出',type:'line',smooth:true,symbol:'none',data:ts.series.map(s=>s.reports),itemStyle:{color:'#1f5fd0'}},
+        {name:'登录',type:'line',smooth:true,symbol:'none',data:ts.series.map(s=>s.logins),itemStyle:{color:'#b25e09'}}]});
+  }catch(e){$('view').innerHTML='<div class="err" style="padding:40px 0">加载失败：'+esc(e.message||e)+'</div>'}
+}
+function renderRows(){
+  const q=($('search').value||'').trim().toLowerCase();
+  const list=(window.__ACC||[]).filter(a=>!q||(a.email+a.userName+a.orgName).toLowerCase().includes(q));
+  $('rows').innerHTML=list.map(a=>{const low=a.credits<5;return '<tr onclick="location.hash=\'#/a/'+a.orgId+'\'">'
+    +'<td>'+esc(a.email||'—')+'</td><td>'+esc(a.userName||a.orgName||'—')+'</td>'
+    +'<td><span class="tag '+(low?'low':'ok')+'">'+a.credits+'</span></td>'
+    +'<td>'+a.projects+'</td><td>'+a.reports+'</td><td>'+a.creditsSpent+'</td>'
+    +'<td>'+fmt(a.lastActiveAt)+'</td><td>'+fmt(a.registeredAt)+'</td>'
+    +'<td><button class="btn ghost tiny" onclick="event.stopPropagation();location.hash=\'#/a/'+a.orgId+'\'">查看</button></td></tr>';
+  }).join('')||'<tr><td colspan="9" class="muted">无账号</td></tr>';
+}
+
+/* ---- account page ---- */
+async function renderAccount(orgId){
+  const keep = ACCT && ACCT.orgId===orgId; // 同账号刷新 → 保留当前 Tab / 会话
+  $('view').innerHTML='<div class="muted" style="padding:40px 0">加载中…</div>';
+  try{ ACCT=await api('/accounts/'+orgId); if(!keep){ACCTTAB='项目';CURCONV=null;} drawAccount(); }
+  catch(e){$('view').innerHTML='<div class="err" style="padding:40px 0">加载失败：'+esc(e.message||e)+'</div>'}
+}
+function drawAccount(){
+  const d=ACCT, u=d.user||{};
+  const head='<div style="margin-bottom:6px"><a href="#/" style="font-weight:700">← 返回列表</a></div>'
+    +'<div class="card pad acct-head"><div class="who"><div class="em">'+esc(u.email||d.orgName)+'</div>'
+    +'<div class="muted" style="margin-top:2px">'+esc(u.name||'')+' · '+esc(d.orgName)+' · 注册 '+fmt(u.registeredAt)+' · 活跃 '+fmt(u.lastActiveAt)+'</div>'
+    +'<div class="snap"><div><b>'+d.projects.length+'</b>项目</div><div><b>'+d.reports.length+'</b>报告</div><div><b>'+(d.cost.tokens||0).toLocaleString()+'</b>token</div><div><b>¥'+(d.cost.wechatCostYuan||'0.0')+'</b>微信成本</div></div></div>'
+    +'<div style="text-align:right"><div class="muted" style="font-size:11px">积分余额</div><div style="font-size:30px;font-weight:900;letter-spacing:-1px">'+d.credits+'</div>'
+    +'<button class="btn sm" style="margin-top:6px" onclick="openModal(\''+esc(u.email||'')+'\')">充值</button></div></div>';
+  const tabs=['项目','聊天','文档','产出物','行为','积分成本'];
+  const bar='<div class="tabs">'+tabs.map(t=>'<div class="tab '+(ACCTTAB===t?'on':'')+'" onclick="setTab(\''+t+'\')">'+t+'</div>').join('')+'</div>';
+  $('view').innerHTML=head+bar+'<div class="card pad" id="tabc"></div>';
+  drawTab();
+}
+function setTab(t){ACCTTAB=t;drawAccount()}
+function drawTab(){
+  const d=ACCT, c=$('tabc');
+  const row=(t,s,extra)=>'<div class="row"><div><div class="t">'+t+'</div><div class="s">'+s+'</div></div><div>'+(extra||'')+'</div></div>';
+  if(ACCTTAB==='项目'){
+    c.innerHTML='<div class="list">'+(d.projects.map(p=>row(esc(p.name)+' <span class="chip">'+esc(p.industry||'—')+'</span>',(p.currentStage||'')+' · 进度 '+(p.analyzedPercent||0)+'% · '+fmt(p.createdAt))).join('')||'<div class="muted">无项目</div>')+'</div>';
+  }else if(ACCTTAB==='聊天'){
+    const byP=d.conversationsByProject||{};
+    const proj=d.projects.filter(p=>(byP[p.id]||[]).length);
+    if(!proj.length){c.innerHTML='<div class="muted">无聊天记录</div>';return}
+    let left='';
+    proj.forEach(p=>{left+='<div class="conv-proj">'+esc(p.name)+'</div>'+byP[p.id].map(cv=>'<div class="conv" data-cid="'+cv.conversationId+'" onclick="openConv(\''+cv.conversationId+'\',\''+esc(cv.name)+'\')"><span>'+esc(cv.name)+'</span><span class="cc">'+cv.count+'</span></div>').join('')});
+    c.innerHTML='<div class="chat-wrap"><div class="conv-list">'+left+'</div><div class="thread" id="thread"><div class="muted" style="padding:20px">← 选择左侧会话查看完整对话</div></div></div>';
+    if(CURCONV){let nm='';proj.forEach(p=>(byP[p.id]||[]).forEach(cv=>{if(cv.conversationId===CURCONV)nm=cv.name}));if(nm)openConv(CURCONV,nm);}
+  }else if(ACCTTAB==='文档'){
+    const byP={}; d.sources.forEach(s=>(byP[s.projectName]=byP[s.projectName]||[]).push(s));
+    const keys=Object.keys(byP);
+    c.innerHTML=keys.length?keys.map(k=>'<div class="grp"><h4>'+esc(k)+'</h4><div class="list">'+byP[k].map(s=>row((s.aiGenerated?'<span class="chip">AI</span> ':'')+esc(s.name),s.kind+' · '+s.size+' · '+s.parseStatus+' · '+fmt(s.createdAt),s.downloadable?'<button class="btn ghost tiny" onclick="download(\'/download/source/'+s.id+'\',\''+esc(s.name)+'\')">下载</button>':'<span class="faint">无文件</span>')).join('')+'</div></div>').join(''):'<div class="muted">无文档</div>';
+  }else if(ACCTTAB==='产出物'){
+    const byP={}; d.reports.forEach(r=>(byP[r.projectName]=byP[r.projectName]||[]).push(r));
+    const keys=Object.keys(byP);
+    c.innerHTML=keys.length?keys.map(k=>'<div class="grp"><h4>'+esc(k)+'</h4><div class="list">'+byP[k].map(r=>row(esc(r.title),(r.agentId||'')+' · '+r.status+' · '+fmt(r.createdAt),r.status==='ready'?'<button class="btn ghost tiny" onclick="download(\'/download/report/'+r.id+'\',\''+esc(r.title)+'.pdf\')">下载 PDF</button>':'')).join('')+'</div></div>').join(''):'<div class="muted">无产出</div>';
+  }else if(ACCTTAB==='行为'){
+    const byD={}; d.events.forEach(e=>{const k=day(e.ts);(byD[k]=byD[k]||[]).push(e)});
+    c.innerHTML=Object.keys(byD).map(k=>'<div class="day"><h5>'+k+'</h5>'+byD[k].map(e=>'<div class="ev"><span class="tm">'+fmtT(e.ts)+'</span><span class="dot"></span><span>'+esc(describe(e.event,e.props))+'</span></div>').join('')+'</div>').join('')||'<div class="muted">无行为</div>';
+  }else if(ACCTTAB==='积分成本'){
+    c.innerHTML='<div class="grp"><h4>成本</h4><div class="list">'
+      +row('LLM 总 token',(d.cost.tokens||0).toLocaleString(),'')
+      +row('微信搜索(真金)',(d.cost.wechatCalls||0)+' 次 ≈ ¥'+(d.cost.wechatCostYuan||'0.0'),'')
+      +row('博查搜索',(d.cost.bochaCalls||0)+' 次','')+'</div></div>'
+      +'<div class="grp"><h4>积分流水</h4><div class="list">'+(d.ledger.map(l=>row((l.delta>0?'+':'')+l.delta+' <span class="faint">'+esc(l.reason)+'</span>','余 '+l.balanceAfter+' · '+fmt(l.createdAt))).join('')||'<div class="muted">无流水</div>')+'</div></div>';
+  }
+}
+const EV={'user.registered':'注册','user.logged_in':'登录','project.created':'新建项目','project.deleted':'删除项目','project.renamed':'重命名项目','source.uploaded':'上传资料','source.deleted':'删除资料','workflow.started':'发起分析','stage.advanced':'推进阶段','stage.goto':'回退阶段','research.confirmed':'确认研究计划','research.replanned':'重新规划','dd.confirmed':'确认尽调','dd.replanned':'尽调重规划','dd.expert_redone':'重做专家','pipeline.full_started':'一键全流程','pipeline.full_stopped':'停止全流程','overview.module_retried':'重试模块','chat.team_sent':'团队发言','chat.private_sent':'私聊专家','chat.custom_sent':'群聊发言','conversation.created':'新建群聊','conversation.deleted':'删除群聊','note.added':'新增笔记','note.saved':'编辑笔记','note.accepted':'接受笔记建议','note.rejected':'拒绝笔记建议','export.document':'导出报告','export.bundle':'导出整套','export.overview':'导出背调','profile.updated':'改资料','password.changed':'改密码','prefs.saved':'改投资偏好','sectors.updated':'改赛道','model.updated':'改模型','credits.granted':'充值','credits.gate_blocked':'积分不足拦截','report.failed':'报告失败','page.viewed':'浏览页面','workspace.tab':'切换Tab','report.viewed':'查看报告'};
+function evLabel(e){return EV[e]||e.replace(/^action:/,'')}
+// 值映射（硬编码小表，内部工具够用）
+const WF={background_check:'背景调查',preliminary_screening:'初筛分析',due_diligence:'深度尽调',investment_analysis:'综合投资分析',devils_advocate:'反对派质疑',ic_decision:'投委会意见书',gen_memo:'投资备忘录',gen_ppt:'路演 PPT',gen_interview:'访谈提纲',full_analysis:'一键全流程'};
+const MODE={overview:'总览',chat:'聊天',office:'办公室',notes:'笔记'};
+const PATH={'/projects':'项目列表','/projects/:id':'项目工作台','/knowledge':'知识库','/settings':'设置','/login':'登录页','/':'首页'};
+const AG={investment_director:'投资总监',preliminary_screening:'初筛专家',tech_savvy_master:'技术专家',business_analyst:'商业分析师',market_researcher:'市场研究员',legal_expert:'法务专家',financial_analyst:'财务分析师',investment_analyst:'投资分析师',devils_advocate:'反方质疑者',investment_manager:'投资经理',meeting_manager:'会议秘书'};
+const FMT={pdf:'PDF',word:'Word',ppt:'PPT'};
+const MOD={positioning:'定位',team:'团队',product:'产品',market:'市场',competition:'竞争',businessModel:'商业模式',traction:'牵引/进展',financials:'财务',funding:'融资',risk:'风险'};
+// event + props → 一句完整中文
+function describe(event,p){
+  p=p||{};
+  const wf=WF[p.wid]||WF[p.workflowId], mode=MODE[p.mode], pa=PATH[p.path]||p.path, ag=AG[p.agentId], fmt=FMT[p.format], tg=WF[p.target], mod=MOD[p.key];
+  switch(event){
+    case 'workflow.started': return wf?('发起分析：'+wf):'发起分析';
+    case 'stage.goto': return tg?('回退到「'+tg+'」阶段'):'回退阶段';
+    case 'workspace.tab': return mode?('切换到「'+mode+'」页'):'切换 Tab';
+    case 'page.viewed': return pa?('浏览「'+pa+'」'):'浏览页面';
+    case 'chat.private_sent': return ag?('私聊「'+ag+'」'):'私聊专家';
+    case 'dd.expert_redone': return ag?('重做专家：'+ag):'重做专家';
+    case 'overview.module_retried': return mod?('重试「'+mod+'」模块'):'重试模块';
+    case 'export.document': return '导出报告'+(p.title?'《'+p.title+'》':'')+(fmt?' 为 '+fmt:'');
+    case 'export.bundle': return '导出整套报告'+(fmt?'（'+fmt+'）':'');
+    case 'export.overview': return '导出背景调查'+(fmt?'（'+fmt+'）':'');
+    case 'report.viewed': return '查看报告'+(p.title?'《'+p.title+'》':'');
+    case 'report.failed': return '报告失败'+(ag?'：'+ag:'');
+    case 'credits.granted': return '充值 '+(p.amount!=null?p.amount:'?')+' 积分';
+    case 'credits.gate_blocked': return '积分不足被拦截';
+    default: return evLabel(event);
+  }
+}
+
+async function openConv(cid,name){
+  CURCONV=cid;
+  document.querySelectorAll('.conv').forEach(el=>el.classList.toggle('on',el.dataset.cid===cid));
+  const t=$('thread'); t.innerHTML='<div class="muted" style="padding:20px">加载中…</div>';
+  try{
+    const {messages}=await api('/conversations/'+cid+'/messages');
+    t.innerHTML='<div style="font-weight:800;margin-bottom:10px">'+esc(name)+'（'+messages.length+' 条）</div>'
+      +(messages.map(m=>{
+        if(m.authorType==='system')return '<div class="msg system"><div class="bub">'+esc(m.content)+'</div></div>';
+        const who=m.authorType==='user'?'user':'agent';
+        const nm=m.authorType==='user'?'用户':(m.agentName||'专家');
+        return '<div class="msg '+who+'"><div class="nm">'+esc(nm)+' · '+fmtT(m.createdAt)+'</div><div class="bub">'+esc(m.content)+'</div></div>';
+      }).join('')||'<div class="muted">空会话</div>');
+  }catch(e){t.innerHTML='<div class="err">加载失败：'+esc(e.message||e)+'</div>'}
+}
+
+/* ---- recharge ---- */
+function openModal(email){$('mEmail').textContent=email;$('mAmount').value=500;$('mErr').textContent='';$('modal').classList.remove('hidden')}
+function closeModal(){$('modal').classList.add('hidden')}
+async function doGrant(){
+  $('mErr').textContent='';
+  try{const r=await api('/grant-credits',{method:'POST',body:JSON.stringify({email:$('mEmail').textContent,amount:Number($('mAmount').value)})});
+    closeModal(); if(ACCT&&location.hash.startsWith('#/a/'))renderAccount(ACCT.orgId); alert('充值成功，余额：'+r.balance);
+  }catch(e){$('mErr').textContent=String(e.message||e)}
+}
+
+/* ---- boot ---- */
+if(TOKEN)enter(); else $('login').classList.remove('hidden');
+</script>
+</body>
+</html>

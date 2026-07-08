@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, UploadCloud, Loader2, Sparkles, FileText } from 'lucide-react';
 import { useProjectsStore } from '@/store/projectsStore';
@@ -15,6 +15,17 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
   const [files, setFiles] = useState<File[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [sectors, setSectors] = useState<string[]>([]);
+  const [sectorOpen, setSectorOpen] = useState(false);
+
+  useEffect(() => {
+    client.getSectors().then(setSectors).catch(() => {});
+  }, []);
+
+  const sectorSuggestions = useMemo(() => {
+    const q = industry.trim().toLowerCase();
+    return sectors.filter((s) => s.toLowerCase() !== q && (!q || s.toLowerCase().includes(q))).slice(0, 8);
+  }, [sectors, industry]);
 
   /** 追加文件：过滤支持的格式 + 去重（按名称+大小） */
   const addFiles = (incoming: File[]) => {
@@ -78,14 +89,30 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div className="relative">
               <label className="mb-1.5 block text-xs font-semibold text-neutral-500">所属赛道</label>
               <input
                 value={industry}
-                onChange={(e) => setIndustry(e.target.value)}
+                onChange={(e) => { setIndustry(e.target.value); setSectorOpen(true); }}
+                onFocus={() => setSectorOpen(true)}
+                onBlur={() => setTimeout(() => setSectorOpen(false), 120)}
                 placeholder="如：AI & 机器人"
                 className="ios26-input w-full rounded-[14px] px-3 py-2.5 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-400"
               />
+              {sectorOpen && sectorSuggestions.length > 0 && (
+                <div className="ios26-menu absolute left-0 right-0 top-full z-50 mt-1 max-h-48 overflow-y-auto custom-scrollbar rounded-[12px] py-1">
+                  {sectorSuggestions.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onMouseDown={() => { setIndustry(s); setSectorOpen(false); }}
+                      className="block w-full truncate px-3 py-1.5 text-left text-[13px] font-medium text-[var(--ios26-text)] hover:bg-black/[0.05] dark:hover:bg-white/10"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-neutral-500">融资轮次</label>

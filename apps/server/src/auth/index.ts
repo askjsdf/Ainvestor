@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { SignJWT, jwtVerify } from 'jose';
 import type { MiddlewareHandler } from 'hono';
 import { config } from '../config';
+import { touchActive } from '../analytics';
 
 const secret = new TextEncoder().encode(config.jwtSecret);
 
@@ -56,5 +57,6 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
   const payload = token ? await verifyToken(token) : null;
   if (!payload) return c.json({ error: 'unauthorized', code: 'UNAUTHORIZED' }, 401);
   c.set('auth', payload);
+  if (payload.sub) touchActive(payload.sub); // 节流刷新活跃时间（DAU/留存）
   await next();
 };

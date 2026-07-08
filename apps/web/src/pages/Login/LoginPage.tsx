@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mail, Lock, Loader2, ArrowRight, UserRound, Ticket } from 'lucide-react';
+import { Mail, Lock, Loader2, ArrowRight, UserRound, Ticket, X } from 'lucide-react';
 import { useAppStore } from '@/store/appStore';
+import { Markdown } from '@/components/Markdown';
+import { PRIVACY_POLICY_MD } from '@/content/privacyPolicy';
 
 function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
   return (
@@ -24,9 +26,15 @@ export function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [privacyAgreed, setPrivacyAgreed] = useState(true); // 默认勾选
+  const [showPrivacy, setShowPrivacy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode === 'register' && !privacyAgreed) {
+      setError('请阅读并同意《隐私协议》后再注册。');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -49,6 +57,7 @@ export function LoginPage() {
   };
 
   return (
+    <>
     <div className="ios26-shell flex h-full w-full">
       <div className="relative hidden flex-1 flex-col justify-between overflow-hidden p-12 text-black lg:flex">
         <div className="flex items-center gap-3">
@@ -168,6 +177,27 @@ export function LoginPage() {
               </div>
             )}
 
+            {mode === 'register' && (
+              <label className="flex items-start gap-2 text-xs leading-relaxed text-neutral-500">
+                <input
+                  type="checkbox"
+                  checked={privacyAgreed}
+                  onChange={(e) => setPrivacyAgreed(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 accent-black"
+                />
+                <span>
+                  我已阅读并同意
+                  <button
+                    type="button"
+                    onClick={() => setShowPrivacy(true)}
+                    className="font-semibold text-black hover:underline"
+                  >
+                    《隐私协议》
+                  </button>
+                </span>
+              </label>
+            )}
+
             {error && (
               <div className="rounded-[14px] border border-rose-100 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-600">
                 {error}
@@ -205,5 +235,31 @@ export function LoginPage() {
         </div>
       </div>
     </div>
+
+    {showPrivacy && (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+        onClick={() => setShowPrivacy(false)}
+      >
+        <div
+          className="ios26-card relative flex max-h-[82vh] w-full max-w-2xl flex-col rounded-[24px]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between border-b border-black/5 px-6 py-4">
+            <h3 className="text-lg font-black text-black">隐私协议</h3>
+            <button
+              onClick={() => setShowPrivacy(false)}
+              className="rounded-full p-1 text-neutral-400 transition-colors hover:bg-black/5 hover:text-black"
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <div className="overflow-y-auto custom-scrollbar px-6 py-4">
+            <Markdown content={PRIVACY_POLICY_MD} />
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }

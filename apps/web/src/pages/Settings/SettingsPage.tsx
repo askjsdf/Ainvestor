@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { User as UserIcon, Coins, Check, ServerCog, Camera, KeyRound, Loader2 } from 'lucide-react';
+import { User as UserIcon, Coins, Check, ServerCog, Camera, KeyRound, Loader2, Compass, Tags, X, Plus, ShieldCheck, Cpu, Sparkles, Lock, WifiOff } from 'lucide-react';
 import { useAppStore } from '@/store/appStore';
 import { userAvatar } from '@/lib/avatar';
 import { client } from '@/services';
-import type { LlmMode, CreditsData } from '@/services/client';
+import type { CreditsData } from '@/services/client';
+import { Markdown } from '@/components/Markdown';
+import { PRIVACY_POLICY_MD, PRIVACY_UPDATED } from '@/content/privacyPolicy';
 
-type Section = 'profile' | 'credits' | 'model';
+type Section = 'profile' | 'prefs' | 'sectors' | 'credits' | 'model' | 'privacy';
 
 const NAV: { id: Section; label: string; icon: typeof UserIcon }[] = [
   { id: 'profile', label: '个人资料', icon: UserIcon },
+  { id: 'prefs', label: '投资偏好', icon: Compass },
+  { id: 'sectors', label: '赛道管理', icon: Tags },
   { id: 'credits', label: '积分', icon: Coins },
   { id: 'model', label: '模型设置', icon: ServerCog },
+  { id: 'privacy', label: '隐私协议', icon: ShieldCheck },
 ];
 
 const ROLE_LABEL: Record<string, string> = {
@@ -47,8 +52,11 @@ export function SettingsPage() {
       {/* 右侧内容 */}
       <div className="flex-1 overflow-y-auto custom-scrollbar pb-8">
         {section === 'profile' && <ProfileSection />}
+        {section === 'prefs' && <PrefsSection />}
+        {section === 'sectors' && <SectorsSection />}
         {section === 'credits' && <CreditsSection />}
         {section === 'model' && <ModelSection />}
+        {section === 'privacy' && <PrivacySection />}
       </div>
     </div>
   );
@@ -70,6 +78,130 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <label className="mb-1.5 block text-xs font-semibold text-neutral-500">{label}</label>
       {children}
     </div>
+  );
+}
+
+/** 隐私协议：只读展示，与注册页弹窗共用同一份文案 */
+function PrivacySection() {
+  return (
+    <Card title="隐私协议" desc={`最近更新：${PRIVACY_UPDATED}`}>
+      <Markdown content={PRIVACY_POLICY_MD} />
+    </Card>
+  );
+}
+
+/** 赛道管理：账号级赛道记忆（新建项目输入过的赛道），可增删 */
+function SectorsSection() {
+  const [list, setList] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [input, setInput] = useState('');
+
+  useEffect(() => {
+    client.getSectors().then((v) => { setList(v); setLoading(false); }).catch(() => setLoading(false));
+  }, []);
+
+  const persist = (next: string[]) => {
+    setList(next); // 乐观更新
+    void client.updateSectors(next).then(setList).catch(() => {});
+  };
+  const add = () => {
+    const n = input.trim();
+    if (!n) return;
+    if (list.some((s) => s.toLowerCase() === n.toLowerCase())) { setInput(''); return; }
+    persist([...list, n]);
+    setInput('');
+  };
+  const remove = (s: string) => persist(list.filter((x) => x !== s));
+
+  return (
+    <Card title="赛道管理" desc="新建项目时输入过的赛道会记在这里，下次可直接选中；也可在此手动增删。">
+      {loading ? (
+        <div className="flex items-center gap-2 py-8 text-sm text-neutral-400"><Loader2 size={16} className="animate-spin" /> 加载中…</div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
+              placeholder="新增一个赛道，如：具身智能"
+              className="ios26-input flex-1 rounded-[12px] px-3 py-2 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-400"
+            />
+            <button onClick={add} disabled={!input.trim()} className="ios26-primary flex items-center gap-1 rounded-[12px] px-3 py-2 text-sm font-bold disabled:opacity-50">
+              <Plus size={15} /> 添加
+            </button>
+          </div>
+          {list.length === 0 ? (
+            <p className="py-4 text-center text-xs text-neutral-400">还没有赛道记忆。新建项目输入赛道后会自动出现在这里。</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {list.map((s) => (
+                <span key={s} className="ios26-chip inline-flex items-center gap-1.5 rounded-[11px] px-2.5 py-1.5 text-[13px] font-semibold text-[var(--ios26-text)]">
+                  {s}
+                  <button onClick={() => remove(s)} title="删除" className="text-neutral-400 hover:text-red-500"><X size={13} /></button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** 投资偏好：纯 markdown，手动编辑；分析时注入各专家上下文 */
+function PrefsSection() {
+  const [md, setMd] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    client.getInvestmentPrefs().then((v) => { setMd(v); setLoading(false); }).catch(() => setLoading(false));
+  }, []);
+
+  const save = async () => {
+    setSaving(true);
+    setSaved(false);
+    try {
+      const v = await client.updateInvestmentPrefs(md);
+      setMd(v);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card title="投资偏好" desc="用 Markdown 记录本机构的投资偏好；AI 分析与打分时会把它作为出资方立场纳入上下文。">
+      {loading ? (
+        <div className="flex items-center gap-2 py-10 text-sm text-neutral-400"><Loader2 size={16} className="animate-spin" /> 加载中…</div>
+      ) : (
+        <div className="space-y-3">
+          <textarea
+            value={md}
+            onChange={(e) => setMd(e.target.value)}
+            spellCheck={false}
+            rows={22}
+            placeholder="# 投资偏好&#10;- 主投阶段：…&#10;- 重点赛道：…"
+            className="ios26-command w-full resize-y rounded-[14px] px-4 py-3 font-mono text-[13px] leading-relaxed text-[var(--ios26-text)] outline-none placeholder:text-neutral-400"
+          />
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => void save()}
+              disabled={saving}
+              className="ios26-primary flex items-center gap-1.5 rounded-[12px] px-4 py-2 text-sm font-bold disabled:opacity-50"
+            >
+              {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+              保存
+            </button>
+            {saved && <span className="text-xs font-semibold text-emerald-600">已保存</span>}
+            <span className="text-xs text-neutral-400">清空后将回退到默认模板</span>
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -313,119 +445,172 @@ function CreditsSection() {
   );
 }
 
+// 端侧本地模型（预览配置，暂不生效；端侧版本上线后启用）
+const LOCAL_MODELS = [
+  { id: 'qwen3-8b-ondevice', label: 'Qwen3-8B · 端侧优化', size: '4.7 GB' },
+  { id: 'qwen3-4b-ondevice', label: 'Qwen3-4B · 轻量', size: '2.5 GB' },
+  { id: 'llama3.2-3b', label: 'Llama-3.2-3B', size: '2.0 GB' },
+  { id: 'phi-3.5-mini', label: 'Phi-3.5-mini', size: '2.2 GB' },
+];
+const QUANTS = ['Q4_K_M', 'Q5_K_M', 'Q8_0', 'FP16'];
+const DEVICES: { id: string; label: string }[] = [
+  { id: 'auto', label: '自动' },
+  { id: 'gpu', label: 'GPU 优先' },
+  { id: 'cpu', label: '仅 CPU' },
+];
+
 function ModelSection() {
-  const [mode, setMode] = useState<LlmMode>('local');
-  const [provider, setProvider] = useState('lm-studio');
-  const [model, setModel] = useState('qwen/qwen3.6-35b-a3b');
-  const [apiKey, setApiKey] = useState('');
-  const [baseUrl, setBaseUrl] = useState('http://127.0.0.1:1234/v1');
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let isMounted = true;
-    const load = async () => {
-      try {
-        const cfg = await client.getModelConfig();
-        if (!isMounted) return;
-        setMode(cfg.mode === 'cloud' ? 'cloud' : 'local');
-        setProvider(cfg.provider || 'lm-studio');
-        setModel(cfg.model || 'qwen/qwen3.6-35b-a3b');
-        setApiKey(cfg.apiKey || '');
-        setBaseUrl(cfg.baseUrl || cfg.baseURL || 'http://127.0.0.1:1234/v1');
-      } catch {
-        setError('读取模型配置失败（已使用默认值）');
-      }
-    };
-    load();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  const saveModel = async () => {
-    setSaving(true);
-    setError('');
-    try {
-      await client.updateModelConfig({
-        mode,
-        provider,
-        model,
-        apiKey,
-        baseUrl,
-      });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 1600);
-    } catch {
-      setError('保存失败：请确认后端服务和 /api/settings/model 可用');
-    } finally {
-      setSaving(false);
-    }
-  };
+  // 以下均为端侧版本的预览配置：可在界面上切换以感受体验，但不会保存、不会生效。
+  const [localModel, setLocalModel] = useState('qwen3-8b-ondevice');
+  const [quant, setQuant] = useState('Q4_K_M');
+  const [device, setDevice] = useState('auto');
+  const [ctxLen, setCtxLen] = useState('8192');
+  const [gpuAccel, setGpuAccel] = useState(true);
 
   return (
-    <Card title="模型设置" desc="前端可直接配置当前机构的模型参数，提交后后端会立即热切换">
+    <>
+    <Card
+      title="端侧模型（本地）"
+      desc="端侧版本上线后，可在本地设备离线运行以下模型。当前为预览配置，暂不保存、不生效。"
+    >
+      <div className="mb-4 flex items-center gap-2 rounded-[14px] border border-black/[0.06] bg-black/[0.03] px-3 py-2 text-xs font-semibold text-neutral-500">
+        <Sparkles size={13} /> 端侧版本即将推出，以下配置项为功能预览
+      </div>
+
       <div className="grid gap-4">
-        <Field label="运行模式">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              className={`ios26-input rounded-[14px] px-3 py-2 text-sm text-left ${
-                mode === 'local' ? 'border-black/20 bg-black/[0.04] font-bold' : 'text-neutral-500'
-              }`}
-              type="button"
-              onClick={() => setMode('local')}
-            >
-              本地模型（LM Studio）
-            </button>
-            <button
-              className={`ios26-input rounded-[14px] px-3 py-2 text-sm text-left ${
-                mode === 'cloud' ? 'border-black/20 bg-black/[0.04] font-bold' : 'text-neutral-500'
-              }`}
-              type="button"
-              onClick={() => setMode('cloud')}
-            >
-              云端模型（OpenAI 兼容）
-            </button>
+        <Field label="本地模型">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {LOCAL_MODELS.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setLocalModel(m.id)}
+                className={`ios26-input flex items-center justify-between rounded-[14px] px-3 py-2.5 text-sm ${
+                  localModel === m.id ? 'border-black/20 bg-black/[0.04] font-bold' : 'text-neutral-500'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Cpu size={14} className="flex-shrink-0 text-neutral-400" />
+                  {m.label}
+                </span>
+                <span className="text-xs font-normal text-neutral-400">{m.size}</span>
+              </button>
+            ))}
           </div>
         </Field>
-        <Field label="Provider">
-          <input value={provider} onChange={(e) => setProvider(e.target.value)} className={inputCls} />
+
+        <Field label="量化精度">
+          <div className="grid grid-cols-4 gap-2">
+            {QUANTS.map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => setQuant(q)}
+                className={`ios26-input rounded-[14px] px-2 py-2 text-sm ${
+                  quant === q ? 'border-black/20 bg-black/[0.04] font-bold' : 'text-neutral-500'
+                }`}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
         </Field>
-        <Field label="模型名">
-          <input value={model} onChange={(e) => setModel(e.target.value)} className={inputCls} />
+
+        <Field label="运行设备">
+          <div className="grid grid-cols-3 gap-2">
+            {DEVICES.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setDevice(d.id)}
+                className={`ios26-input rounded-[14px] px-3 py-2 text-sm ${
+                  device === d.id ? 'border-black/20 bg-black/[0.04] font-bold' : 'text-neutral-500'
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
         </Field>
-        <Field label="Base URL">
-          <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} className={inputCls} />
+
+        <Field label="上下文长度">
+          <select value={ctxLen} onChange={(e) => setCtxLen(e.target.value)} className={inputCls}>
+            <option value="4096">4K（4096 tokens）</option>
+            <option value="8192">8K（8192 tokens）</option>
+            <option value="16384">16K（16384 tokens）</option>
+            <option value="32768">32K（32768 tokens）</option>
+          </select>
         </Field>
-        <Field label="API Key">
-          <input
-            type="password"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            className={inputCls}
-            placeholder={mode === 'local' ? '本地模型可留空' : '输入云端模型密钥'}
-          />
-        </Field>
+
+        <div className="flex items-center justify-between rounded-[14px] border border-black/[0.06] bg-black/[0.02] px-3.5 py-3">
+          <div>
+            <div className="text-sm font-bold text-black">GPU 加速</div>
+            <div className="mt-0.5 text-xs text-neutral-400">利用本机 GPU 提升端侧推理速度</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setGpuAccel((v) => !v)}
+            className={`relative h-6 w-11 flex-shrink-0 rounded-full transition-colors ${gpuAccel ? 'bg-black' : 'bg-black/15'}`}
+          >
+            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${gpuAccel ? 'left-[22px]' : 'left-0.5'}`} />
+          </button>
+        </div>
       </div>
+
       <div className="mt-4 flex items-center gap-3">
         <button
-          disabled={saving}
-          className="ios26-primary flex items-center gap-1.5 rounded-[14px] px-4 py-2.5 text-sm font-bold disabled:opacity-50"
-          onClick={saveModel}
+          type="button"
+          disabled
+          className="ios26-input cursor-not-allowed rounded-[14px] px-4 py-2.5 text-sm font-bold text-neutral-400"
         >
-          {saved ? (
-            <>
-              <Check size={15} /> 已保存
-            </>
-          ) : saving ? (
-            '保存中...'
-          ) : (
-            '保存'
-          )}
+          端侧版本上线后生效
         </button>
-        {error && <span className="text-sm text-red-600">{error}</span>}
       </div>
     </Card>
+
+    {/* 端侧版本规划（预告，功能暂未开放） */}
+    <div className="ios26-card relative mb-5 overflow-hidden rounded-[22px] p-6">
+      <div className="mb-2 flex items-center gap-2">
+        <div className="flex h-9 w-9 items-center justify-center rounded-[12px] bg-black/[0.05]">
+          <Cpu size={18} className="text-black" />
+        </div>
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-black text-black">端侧版本（On-Device）</h2>
+            <span className="inline-flex items-center gap-1 rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] font-bold text-neutral-500">
+              <Sparkles size={11} /> 即将推出
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-neutral-400">面向数据敏感场景的本地私有化版本，正在规划中。</p>
+        </div>
+      </div>
+
+      <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
+        <div className="rounded-[14px] border border-black/[0.06] bg-black/[0.02] p-3">
+          <Lock size={15} className="text-neutral-500" />
+          <div className="mt-1.5 text-sm font-bold text-black">数据不出端</div>
+          <div className="mt-0.5 text-xs text-neutral-400">项目资料与分析全程在本地设备完成</div>
+        </div>
+        <div className="rounded-[14px] border border-black/[0.06] bg-black/[0.02] p-3">
+          <WifiOff size={15} className="text-neutral-500" />
+          <div className="mt-1.5 text-sm font-bold text-black">离线可用</div>
+          <div className="mt-0.5 text-xs text-neutral-400">内置轻量化端侧模型，断网也能跑</div>
+        </div>
+        <div className="rounded-[14px] border border-black/[0.06] bg-black/[0.02] p-3">
+          <ServerCog size={15} className="text-neutral-500" />
+          <div className="mt-1.5 text-sm font-bold text-black">私有化部署</div>
+          <div className="mt-0.5 text-xs text-neutral-400">面向投资机构的独立部署方案</div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        disabled
+        className="ios26-input mt-4 cursor-not-allowed rounded-[14px] px-4 py-2.5 text-sm font-bold text-neutral-400"
+      >
+        敬请期待
+      </button>
+    </div>
+    </>
   );
 }

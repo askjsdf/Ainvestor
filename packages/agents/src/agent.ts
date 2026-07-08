@@ -262,7 +262,7 @@ export async function runAgentMeetingTurn(
 # 项目资料摘要
 ${src}
 ${upstreamBlock}${priorBlock}
-请以你的专业身份做一次**简短有力**的会议发言（150-250字）：明确表达"投/不投/有条件投"的立场，给出 1-2 个最关键理由，并对前面发言中你不认同的观点直接交锋。口语化、像真在开会，不要写报告格式、不要评分。`;
+请以你的专业身份做一次**简短有力**的会议发言（150-250字）：表达你的**倾向、最关键的顾虑或前提条件**（可以是"倾向积极/中性/审慎"，但这是分析立场而非替投资人裁决投/不投），给出 1-2 个最关键理由，并对前面发言中你不认同的观点直接交锋。口语化、像真在开会，不要写报告格式、不要评分。`;
 
   const { text } = await generateText({
     model, system, prompt: userPrompt, maxTokens, temperature: 0.8,
@@ -436,7 +436,7 @@ ${ctx.factCard ? `\n# 项目档案卡（关键事实）\n${ctx.factCard}\n` : ''
 ${reportsDigest(ctx.reports)}
 
 # 任务
-基于以上资料与各方结论，撰写一篇**结构化《${title}》**（严格 Markdown）。要求：交叉印证、提炼共识与分歧、给出明确投资建议与一句话结论。包含小标题：项目概述 / 团队 / 市场与赛道 / 技术与产品 / 财务与估值 / 风险 / 投资建议与结论。${ctx.focus ? `\n本次侧重：${ctx.focus}` : ''}`;
+基于以上资料与各方结论，撰写一篇**结构化《${title}》**（严格 Markdown）。要求：交叉印证、提炼共识与分歧、给出**投资分析与建议**（可含偏积极/中性/审慎的倾向性参考，但须注明"仅供参考，最终由投资人决定"，不替投资人裁决投/不投），并给出可执行的下一步计划。包含小标题：项目概述 / 团队 / 市场与赛道 / 技术与产品 / 财务与估值 / 风险 / 投资分析与建议 / **下一步计划**（关键待验证项、建议动作、推进前提与优先级）。${ctx.focus ? `\n本次侧重：${ctx.focus}` : ''}`;
 
   try {
     const { text } = await generateText({ model, system: PROMPTS[agentId], prompt, maxTokens, temperature: 0.5 });
@@ -478,7 +478,7 @@ ${reportsDigest(ctx.reports, 800)}
 # 任务
 基于以上信息，生成一套投委会路演幻灯片。**只输出 JSON**，格式：
 {"slides":[{"title":"页标题","bullets":["要点1","要点2"],"note":"演讲备注(可选)"}]}
-要求：8-12 页，逻辑为 封面/项目概述/团队/市场/产品技术/商业模式/财务/风险/投资建议。每页 3-5 个精炼要点。${ctx.focus ? `本次侧重：${ctx.focus}` : ''}`;
+要求：8-12 页，逻辑为 封面/项目概述/团队/市场/产品技术/商业模式/财务/风险/投资分析与建议/下一步计划。投资分析与建议页可含倾向性参考但注明仅供参考、不替投资人裁决投/不投。每页 3-5 个精炼要点。${ctx.focus ? `本次侧重：${ctx.focus}` : ''}`;
 
   try {
     const { text } = await generateText({ model, system: PROMPTS[agentId], prompt, maxTokens, temperature: 0.5 });

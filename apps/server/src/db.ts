@@ -10,6 +10,7 @@ import type {
   Deliverable,
   Blocker,
   ChatMessage,
+  Conversation,
 } from '@ainvestor/shared';
 import { config } from './config';
 import { hashPassword } from './auth';
@@ -266,6 +267,18 @@ export function toChatDTO(r: typeof schema.chatMessages.$inferSelect): ChatMessa
     agentId: r.agentId ?? undefined,
     mentions: r.mentions ?? undefined,
     content: r.content,
+    createdAt: r.createdAt.toISOString(),
+  };
+}
+
+export function toConversationDTO(r: typeof schema.conversations.$inferSelect): Conversation {
+  return {
+    id: r.id,
+    projectId: r.projectId,
+    kind: r.kind as Conversation['kind'],
+    agentId: r.agentId ?? undefined,
+    title: r.title ?? undefined,
+    members: r.members ?? undefined,
     createdAt: r.createdAt.toISOString(),
   };
 }

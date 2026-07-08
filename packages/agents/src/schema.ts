@@ -6,8 +6,8 @@ export const REPORT_TITLES: Record<string, string> = {
   market_researcher: '市场深度调研报告',
   legal_expert: '法务深度调研报告',
   financial_analyst: '财务深度调研报告',
-  investment_analyst: '综合可投性分析报告',
+  investment_analyst: '综合投资价值分析报告',
   devils_advocate: '反对派质疑报告',
-  investment_manager: '投资意见书 (Term Sheet)',
+  investment_manager: '投资分析与建议书',
   meeting_manager: '会议纪要',
 };

@@ -15,13 +15,15 @@ import {
   CheckCircle2,
   AlertTriangle,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { client } from '@/services';
 import { ACCEPT_EXT, filterAccepted } from '@/lib/upload';
-import { AGENTS, AGENT_LIST, type AgentId, type ChatMessage, type Source, type SourceKind } from '@ainvestor/shared';
+import { AGENTS, AGENT_LIST, type AgentId, type ChatMessage, type Conversation, type Source, type SourceKind } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { agentAvatar } from '@/lib/avatar';
 import { SourcePreviewModal } from './SourcePreviewModal';
+import { NewConversationModal } from './NewConversationModal';
 
 const KIND_ICON: Record<SourceKind, { icon: typeof FileText; color: string; bg: string }> = {
   pdf: { icon: FileText, color: 'text-black', bg: 'bg-neutral-100 dark:bg-white/10' },
@@ -120,13 +122,18 @@ function shortText(text?: string) {
   return normalized.length > 34 ? `${normalized.slice(0, 34)}...` : normalized;
 }
 
+/** 当前激活对话的高亮底色 */
+const ACTIVE_ROW = 'bg-black/[0.06] dark:bg-white/[0.12]';
+
 function ThreadRow({
   agentId,
   latest,
+  active,
   onOpen,
 }: {
   agentId: AgentId | 'user';
   latest?: ChatMessage;
+  active?: boolean;
   onOpen?: () => void;
 }) {
   const isUser = agentId === 'user';
@@ -137,7 +144,7 @@ function ThreadRow({
     <button
       type="button"
       onClick={onOpen}
-      className="group flex w-full items-center gap-2.5 border-b border-black/[0.08] px-2 py-2 text-left transition-colors last:border-b-0 hover:bg-black/[0.03]"
+      className={`group flex w-full items-center gap-2.5 rounded-[10px] px-2 py-2 text-left transition-colors ${active ? ACTIVE_ROW : 'hover:bg-black/[0.03]'}`}
     >
       {agent ? (
         <img src={agentAvatar(agent.avatarSeed)} className="h-8 w-8 flex-shrink-0 rounded-full border border-black/5 object-contain" />
@@ -148,7 +155,7 @@ function ThreadRow({
       )}
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
-          <p className="truncate text-xs font-bold text-neutral-800">
+          <p className="truncate text-xs font-bold text-[var(--ios26-text)]">
             {title}
           </p>
           <span className="flex-shrink-0 text-[10px] text-neutral-400">{formatChatTime(latest?.createdAt)}</span>
@@ -161,22 +168,73 @@ function ThreadRow({
   );
 }
 
+/** 自定义群聊行（用户自建对话） */
+function ConvRow({
+  conv,
+  latest,
+  active,
+  onOpen,
+}: {
+  conv: Conversation;
+  latest?: ChatMessage;
+  active?: boolean;
+  onOpen?: () => void;
+}) {
+  const members = (conv.members ?? []) as AgentId[];
+  const title = conv.title?.trim() || members.map((m) => AGENTS[m]?.nickname).filter(Boolean).slice(0, 2).join('、') || '群聊';
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={`group flex w-full items-center gap-2.5 rounded-[10px] px-2 py-2 text-left transition-colors ${active ? ACTIVE_ROW : 'hover:bg-black/[0.03]'}`}
+    >
+      <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[10px] bg-neutral-100 text-neutral-500 dark:bg-white/10">
+        <Users size={15} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <p className="truncate text-xs font-bold text-[var(--ios26-text)]">{title}</p>
+          <span className="flex-shrink-0 text-[10px] text-neutral-400">{formatChatTime(latest?.createdAt)}</span>
+        </div>
+        <p className="mt-0.5 truncate text-[10px] text-neutral-400">
+          {members.length} 位专家 · {shortText(latest?.content)}
+        </p>
+      </div>
+    </button>
+  );
+}
+
 export function SourcesPanel({
   onCollapse,
   onOpenConversation,
+  notesActive,
+  onOpenNotes,
+  onExitNotes,
 }: {
   onCollapse?: () => void;
   onOpenConversation?: () => void;
+  notesActive?: boolean;
+  onOpenNotes?: () => void;
+  onExitNotes?: () => void;
 }) {
   const sources = useWorkstationStore((s) => s.sources);
+  const notes = useWorkstationStore((s) => s.notes);
   const teamChat = useWorkstationStore((s) => s.teamChat);
   const privateChats = useWorkstationStore((s) => s.privateChats);
+  const customConversations = useWorkstationStore((s) => s.customConversations);
+  const customChats = useWorkstationStore((s) => s.customChats);
+  const activeConvId = useWorkstationStore((s) => s.activeConvId);
+  const focusedAgentId = useWorkstationStore((s) => s.focusedAgentId);
   const uploadSources = useWorkstationStore((s) => s.uploadSources);
   const deleteSource = useWorkstationStore((s) => s.deleteSource);
   const setFocusedAgent = useWorkstationStore((s) => s.setFocusedAgent);
+  const setActiveConversation = useWorkstationStore((s) => s.setActiveConversation);
   const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<Source | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [newConvOpen, setNewConvOpen] = useState(false);
+
+  const isTeamActive = focusedAgentId === null && activeConvId === null;
 
   /** 批量上传：过滤支持的扩展名，逐个上传，失败汇总提示 */
   const doUpload = async (files: File[]) => {
@@ -232,11 +290,28 @@ export function SourcesPanel({
     <div className="ios26-sidebar flex h-full w-full flex-col rounded-[14px]">
       <div className="flex max-h-[38%] min-h-[180px] flex-shrink-0 flex-col border-b border-black/5">
         <div className="flex items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="text-[17px] font-black leading-6 text-[var(--ios26-text)]">资料</span>
-            <span className="ios26-chip rounded-[9px] px-1.5 py-0.5 text-[10px] font-bold">
-              {sources.length}
-            </span>
+          {/* 资料 | 笔记 双 Tab */}
+          <div className="flex items-center gap-1">
+            <button
+              onClick={onExitNotes}
+              className={`flex items-center gap-1.5 rounded-[10px] px-2 py-1 text-[15px] font-black transition-colors ${
+                notesActive ? 'text-neutral-400 hover:text-neutral-600' : 'text-[var(--ios26-text)]'
+              }`}
+            >
+              资料
+              <span className="ios26-chip rounded-[9px] px-1.5 py-0.5 text-[10px] font-bold">{sources.length}</span>
+            </button>
+            <button
+              onClick={onOpenNotes}
+              className={`relative flex items-center gap-1 rounded-[10px] px-2 py-1 text-[15px] font-black transition-colors ${
+                notesActive ? 'text-[var(--ios26-text)]' : 'text-neutral-400 hover:text-neutral-600'
+              }`}
+            >
+              笔记
+              {notes.unseen && (
+                <span className="absolute -right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[var(--ios26-sidebar-bg,white)]" />
+              )}
+            </button>
           </div>
           <div className="flex items-center gap-1.5">
             {onCollapse && (
@@ -250,16 +325,27 @@ export function SourcesPanel({
                 <PanelLeftClose size={14} />
               </button>
             )}
-            <button
-              onClick={() => fileRef.current?.click()}
-              className="ios26-primary flex items-center gap-1 rounded-[11px] px-2 py-1.5 text-[11px] font-bold"
-            >
-              <Plus size={13} /> 上传
-            </button>
+            {!notesActive && (
+              <button
+                onClick={() => fileRef.current?.click()}
+                className="ios26-primary flex items-center gap-1 rounded-[11px] px-2 py-1.5 text-[11px] font-bold"
+              >
+                <Plus size={13} /> 上传
+              </button>
+            )}
           </div>
           <input ref={fileRef} type="file" multiple accept={ACCEPT_EXT} className="hidden" onChange={onPick} />
         </div>
 
+        {notesActive ? (
+          <div className="flex-1 overflow-y-auto px-3 pb-3">
+            <div className="ios26-card-subtle rounded-[12px] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--ios26-muted)]">
+              项目笔记共 <b className="text-[var(--ios26-text)]">{notes.items.length}</b> 条要点
+              {notes.pending.length > 0 && <> · <b className="text-red-500">{notes.pending.length}</b> 条待确认</>}
+              <br />在中间区域查看与编辑；已接受的条目会作为事实注入后续打分。
+            </div>
+          </div>
+        ) : (
         <div
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
           onDragLeave={(e) => { e.preventDefault(); setDragOver(false); }}
@@ -293,32 +379,65 @@ export function SourcesPanel({
             </>
           )}
         </div>
+        )}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center px-4 py-3">
+        <div className="flex items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="text-[17px] font-black leading-6 text-[var(--ios26-text)]">对话</span>
             <span className="ios26-chip rounded-[9px] px-1.5 py-0.5 text-[10px] font-bold">
-              {chatThreads.agents.length + 1}
+              {chatThreads.agents.length + customConversations.length + 1}
             </span>
           </div>
+          <button
+            onClick={() => setNewConvOpen(true)}
+            title="新建对话（拉专家进来讨论）"
+            className="ios26-primary flex items-center gap-1 rounded-[11px] px-2 py-1.5 text-[11px] font-bold"
+          >
+            <Plus size={13} /> 新建
+          </button>
         </div>
 
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <div className="custom-scrollbar min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
           <ThreadRow
             agentId="user"
             latest={chatThreads.team}
+            active={isTeamActive}
             onOpen={() => {
               setFocusedAgent(null);
               onOpenConversation?.();
             }}
           />
+
+          {/* 用户自建群聊 */}
+          {customConversations.map((conv) => {
+            const msgs = customChats[conv.id];
+            return (
+              <ConvRow
+                key={conv.id}
+                conv={conv}
+                latest={msgs && msgs.length ? msgs[msgs.length - 1] : undefined}
+                active={activeConvId === conv.id}
+                onOpen={() => {
+                  setActiveConversation(conv.id);
+                  onOpenConversation?.();
+                }}
+              />
+            );
+          })}
+
+          {customConversations.length > 0 && (
+            <div className="mx-2 my-1.5 border-t border-black/[0.06] dark:border-white/[0.08]" />
+          )}
+
+          {/* 专家私聊 */}
           {chatThreads.agents.map(({ agent, latest }) => (
             <ThreadRow
               key={agent.id}
               agentId={agent.id}
               latest={latest}
+              active={activeConvId === null && focusedAgentId === agent.id}
               onOpen={() => {
                 setFocusedAgent(agent.id);
                 onOpenConversation?.();
@@ -328,6 +447,7 @@ export function SourcesPanel({
         </div>
       </div>
     </div>
+    {newConvOpen && <NewConversationModal onClose={() => setNewConvOpen(false)} onCreated={onOpenConversation} />}
     </>
   );
 }

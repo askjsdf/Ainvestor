@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ArrowLeft, Loader2, Download, History, Link2, FileText, Sparkles } from 'lucide-react';
+import { ArrowLeft, Loader2, Download, History, Link2, FileText, Sparkles, StickyNote } from 'lucide-react';
 import { AGENTS, type Report, type ResearchThinkingBlock } from '@ainvestor/shared';
 import { RadarChart } from '@/components/RadarChart';
 import { SourceChip, ThinkingBlocks } from '@/components/ResearchThinking';
@@ -153,8 +153,28 @@ export function DocView({ report: initial, onBack }: Props) {
     void client.exportDocument(report.projectId, report.id, format);
   };
 
+  // 划词加入笔记
+  const addNoteItem = useWorkstationStore((s) => s.addNoteItem);
+  const [sel, setSel] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [added, setAdded] = useState(false);
+  const onTextMouseUp = () => {
+    const s = window.getSelection();
+    const text = s?.toString().trim() ?? '';
+    if (text.length < 4) { setSel(null); return; }
+    const rect = s!.getRangeAt(0).getBoundingClientRect();
+    setSel({ text, x: rect.left + rect.width / 2, y: rect.top });
+  };
+  const addSelToNotes = async () => {
+    if (!sel) return;
+    await addNoteItem(sel.text.replace(/\s+/g, ' ').slice(0, 400), 'highlight');
+    setSel(null);
+    window.getSelection()?.removeAllRanges();
+    setAdded(true);
+    setTimeout(() => setAdded(false), 1600);
+  };
+
   return (
-    <div className="ios26-card-subtle flex h-full flex-col">
+    <div className="ios26-card-subtle relative flex h-full flex-col">
       {/* 文档头 */}
       <div className="flex items-center justify-between border-b border-black/5 px-5 py-3">
         <div className="flex items-center gap-2.5">
@@ -212,7 +232,7 @@ export function DocView({ report: initial, onBack }: Props) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+      <div className="flex-1 overflow-y-auto custom-scrollbar p-6" onMouseUp={onTextMouseUp} onScroll={() => sel && setSel(null)}>
         <div className="mx-auto max-w-2xl">
           {/* 结构化区：雷达 + 评分 + 结论 */}
           {(report.radar || report.scores || report.conclusion) && (
@@ -313,6 +333,23 @@ export function DocView({ report: initial, onBack }: Props) {
           )}
         </div>
       </div>
+
+      {/* 划词 → 加入笔记浮层 */}
+      {sel && (
+        <button
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={addSelToNotes}
+          style={{ position: 'fixed', left: sel.x, top: sel.y - 42, transform: 'translateX(-50%)', zIndex: 60 }}
+          className="ios26-menu flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[12px] font-bold text-[var(--ios26-text)] shadow-lg"
+        >
+          <StickyNote size={13} /> 加入笔记
+        </button>
+      )}
+      {added && (
+        <div className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-[10px] bg-black px-3 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-black">
+          已加入项目笔记
+        </div>
+      )}
     </div>
   );
 }

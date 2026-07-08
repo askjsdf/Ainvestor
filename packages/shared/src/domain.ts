@@ -371,7 +371,7 @@ export interface ChatMessage {
 
 // ============== 会话（团队群聊 / 专家私聊） ==============
 
-export type ConversationKind = 'team' | 'private';
+export type ConversationKind = 'team' | 'private' | 'custom';
 
 export interface Conversation {
   id: string;
@@ -379,6 +379,10 @@ export interface Conversation {
   kind: ConversationKind;
   /** 仅 private：对应的专家 */
   agentId?: AgentId;
+  /** 仅 custom：会话标题（用户自定义群聊） */
+  title?: string;
+  /** 仅 custom：参与的专家成员 */
+  members?: AgentId[];
   createdAt: string;
 }
 
@@ -392,16 +396,69 @@ export function privateConversationId(projectId: string, agentId: AgentId): stri
   return `priv_${projectId}__${agentId}`;
 }
 
-/** 解析会话 id → 域类型与（私聊的）专家 id */
+/** 自定义群聊会话 id（每项目内唯一，customId 为随机短 id）。成员/标题存库，不由 id 反解。 */
+export function customConversationId(projectId: string, customId: string): string {
+  return `custom_${projectId}__${customId}`;
+}
+
+/** 解析会话 id → 域类型与（私聊的）专家 id / （自定义的）customId */
 export function parseConversationId(
   projectId: string,
   conversationId: string,
-): { kind: ConversationKind; agentId?: AgentId } {
+): { kind: ConversationKind; agentId?: AgentId; customId?: string } {
   if (conversationId === teamConversationId(projectId)) return { kind: 'team' };
   const privPrefix = `priv_${projectId}__`;
   if (conversationId.startsWith(privPrefix)) {
     return { kind: 'private', agentId: conversationId.slice(privPrefix.length) as AgentId };
   }
+  const customPrefix = `custom_${projectId}__`;
+  if (conversationId.startsWith(customPrefix)) {
+    return { kind: 'custom', customId: conversationId.slice(customPrefix.length) };
+  }
   // 兜底：未知归团队
   return { kind: 'team' };
+}
+
+// ============== 项目笔记（Memory：用户确认的事实与打分口径） ==============
+
+/** 笔记条目来源：背景调查起草 / 用户手填 / AI 建议 / 报告划词 */
+export type NoteSource = 'overview' | 'user' | 'ai' | 'highlight';
+
+/** 一条笔记要点（bullet） */
+export interface NoteItem {
+  id: string;
+  text: string;
+  /** 展示分组：已知 / 待补充 / 冲突 / 洞察（可空） */
+  category?: string;
+  /** 标记为「不纳入打分」：注入时提示专家按 N/A 处理、不因缺失扣分 */
+  excludeFromScoring?: boolean;
+  source: NoteSource;
+  createdAt: string;
+}
+
+/** 一个项目的笔记态：已接受正文 + 待确认建议 + 未读红点 */
+export interface ProjectNotes {
+  /** 已接受的正文条目（唯一喂给分析的部分） */
+  items: NoteItem[];
+  /** AI 提出、待用户 ✓ 的建议（不进分析，直到被接受） */
+  pending: NoteItem[];
+  /** 有新变动未读 → 前端「笔记」Tab 亮红点 */
+  unseen: boolean;
+}
+
+/**
+ * 把已接受的笔记条目渲染成注入专家上下文的文本块（纯函数，供 server 注入用）。
+ * 空则返回空串；含「不纳入打分」时附打分口径说明。
+ */
+export function renderNotesForContext(items: NoteItem[]): string {
+  if (!items?.length) return '';
+  const hasExcluded = items.some((i) => i.excludeFromScoring);
+  const head = [
+    '# 项目笔记（用户已确认的事实与口径，优先级高于其它推断）',
+    hasExcluded
+      ? '说明：标注【不纳入打分】的条目为用户确认「暂不可得」的信息，评估时按 N/A 处理，不要因其缺失而降低相应维度评分。'
+      : '',
+  ].filter(Boolean);
+  const lines = items.map((i) => `- ${i.text}${i.excludeFromScoring ? ' 【不纳入打分】' : ''}`);
+  return [...head, ...lines].join('\n');
 }

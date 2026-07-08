@@ -14,6 +14,11 @@ import { requireAuth } from '../auth';
 import { storage } from '../storage';
 import { generateWord } from '../runtime/docgen';
 import { exportDocuments, overviewToDocument, type ExportFormat } from '../export';
+import { listCustomConversations, deleteCustomConversation } from '../runtime/conversations';
+import { getNotes, saveNoteItems, addNoteItem, acceptPending, rejectPending, markNotesSeen } from '../runtime/notes';
+import { track, trackActions } from '../analytics';
+import type { NoteItem } from '@ainvestor/shared';
+import { z } from 'zod';
 
 function pickFormat(s?: string): ExportFormat {
   return s === 'pdf' || s === 'ppt' ? s : 'word';
@@ -21,6 +26,7 @@ function pickFormat(s?: string): ExportFormat {
 
 const app = new Hono();
 app.use('*', requireAuth);
+app.use('*', trackActions);
 
 const MIME: Record<string, string> = {
   word: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -87,6 +93,78 @@ app.get('/projects/:id/chat', async (c) => {
   return c.json(rows.map(toChatDTO));
 });
 
+// 自定义群聊：列表（供前端渲染 Tab 与成员）
+app.get('/projects/:id/conversations', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  return c.json(await listCustomConversations(pid));
+});
+
+// 自定义群聊：删除（连同消息）。放读路由：即便积分不足也允许清理
+app.delete('/projects/:id/conversations/:cid', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  await deleteCustomConversation(pid, c.req.param('cid'));
+  return c.json({ ok: true });
+});
+
+// ── 项目笔记（Memory）：读 + 用户编辑（放读路由，仅鉴权，不受积分闸） ──
+const noteItemsSchema = z.object({ items: z.array(z.any()) });
+async function guard(c: any): Promise<string | null> {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  return (await owns(pid, orgId)) ? pid : null;
+}
+
+app.get('/projects/:id/notes', async (c) => {
+  const pid = await guard(c);
+  if (!pid) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  return c.json(await getNotes(pid));
+});
+
+// 用户替换正文（增删改/排序/切换不纳入打分）
+app.put('/projects/:id/notes', async (c) => {
+  const pid = await guard(c);
+  if (!pid) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const body = noteItemsSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  return c.json(await saveNoteItems(pid, body.data.items as NoteItem[]));
+});
+
+// 追加一条正文（报告划词加入 / 手动新增）
+app.post('/projects/:id/notes/items', async (c) => {
+  const pid = await guard(c);
+  if (!pid) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const body = z.object({ text: z.string().min(1), source: z.string().optional() }).safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  return c.json(await addNoteItem(pid, body.data.text, (body.data.source as NoteItem['source']) ?? 'user'));
+});
+
+// 接受一条 AI 建议（可带修改文本）→ 进正文
+app.post('/projects/:id/notes/pending/:itemId/accept', async (c) => {
+  const pid = await guard(c);
+  if (!pid) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const body = z.object({ text: z.string().optional() }).safeParse(await c.req.json().catch(() => ({})));
+  return c.json(await acceptPending(pid, c.req.param('itemId'), body.success ? body.data.text : undefined));
+});
+
+// 拒绝一条 AI 建议
+app.post('/projects/:id/notes/pending/:itemId/reject', async (c) => {
+  const pid = await guard(c);
+  if (!pid) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  return c.json(await rejectPending(pid, c.req.param('itemId')));
+});
+
+// 清红点（用户已查看）
+app.post('/projects/:id/notes/seen', async (c) => {
+  const pid = await guard(c);
+  if (!pid) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  await markNotesSeen(pid);
+  return c.json({ ok: true });
+});
+
 // 取某 lineage（逻辑文档）的全部版本（时间/版本正序）
 app.get('/projects/:id/documents/:lineageId/versions', async (c) => {
   const { orgId } = c.get('auth');
@@ -121,6 +199,7 @@ app.get('/projects/:id/documents/:docId/export', async (c) => {
   const fmt = pickFormat(c.req.query('format'));
   const name = proj?.name ?? '项目';
   const { buffer, ext, mime } = await exportDocuments([toReportDTO(r)], fmt, name);
+  void track('export.document', { orgId, userId: c.get('auth').sub, projectId: pid, source: 'server', props: { format: fmt, title: r.title } });
   c.header('Content-Type', mime);
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${name}-${r.title}.${ext}`)}`);
@@ -145,6 +224,7 @@ app.get('/projects/:id/export', async (c) => {
   if (ov && (ov.status === 'ready' || ov.status === 'partial')) docs.unshift(overviewToDocument(ov, name));
   const fmt = pickFormat(c.req.query('format'));
   const { buffer, ext, mime } = await exportDocuments(docs, fmt, name);
+  void track('export.bundle', { orgId, userId: c.get('auth').sub, projectId: pid, source: 'server', props: { format: fmt, docs: docs.length } });
   c.header('Content-Type', mime);
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${name}-投资分析报告.${ext}`)}`);
@@ -164,6 +244,7 @@ app.get('/projects/:id/overview/export', async (c) => {
   const name = proj?.name ?? '项目';
   const fmt = pickFormat(c.req.query('format'));
   const { buffer, ext, mime } = await exportDocuments([overviewToDocument(ov, name)], fmt, name);
+  void track('export.overview', { orgId, userId: c.get('auth').sub, projectId: pid, source: 'server', props: { format: fmt } });
   c.header('Content-Type', mime);
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${name}-背景调查报告.${ext}`)}`);

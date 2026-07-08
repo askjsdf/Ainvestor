@@ -37,6 +37,15 @@ export const config = {
     baseURL: process.env.BOCHA_BASE_URL ?? 'https://api.bochaai.com',
     maxPerModule: Number(process.env.SEARCH_MAX_PER_MODULE ?? 4),
   },
+  // 微信搜一搜（wxrank）：与博查平行的第二搜索源（公众号文章）。无 apiKey 时优雅降级为空。
+  // 计费 0.1 元/次（10 积分/次），余额独立；code=1000 积分不足会告警。仅 http 入口。
+  wechat: {
+    apiKey: process.env.WXRANK_API_KEY ?? process.env.WXRANK_KEY ?? '',
+    baseURL: process.env.WXRANK_BASE_URL ?? 'http://data.wxrank.com',
+    timeout: Number(process.env.WXRANK_TIMEOUT ?? 30000),
+    // 余额低于此阈值（积分）时打印告警日志，提醒充值
+    lowBalance: Number(process.env.WXRANK_LOW_BALANCE ?? 200),
+  },
   // LLM（B3 起用；现在留空 → 走 MockRunner）
   llm: {
     provider: process.env.LLM_PROVIDER ?? 'mock',

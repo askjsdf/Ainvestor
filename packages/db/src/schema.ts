@@ -22,6 +22,7 @@ import type {
   RunStatus,
   RunNodeStatus,
   ProjectOverview,
+  NoteItem,
 } from '@ainvestor/shared';
 
 export const organizations = pgTable('organizations', {
@@ -30,6 +31,10 @@ export const organizations = pgTable('organizations', {
   type: text('type').notNull().default('VC'),
   /** 账号积分余额（每账号=独立 org）。初始 500；每产出一份报告扣 5 */
   credits: integer('credits').notNull().default(500),
+  /** 账号级投资偏好（纯 markdown，用户手填，分析时注入上下文） */
+  investmentPrefs: text('investment_prefs'),
+  /** 账号级赛道记忆（新建项目输入过的赛道，下次可直接选） */
+  sectors: jsonb('sectors').$type<string[]>().notNull().default([]),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -56,8 +61,26 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   role: text('role').notNull().default('im'),
   avatar: text('avatar').notNull().default(''),
+  /** 最近活跃时间（鉴权请求节流刷新，用于 DAU/留存） */
+  lastActiveAt: timestamp('last_active_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** 用户行为埋点事件（运营后台数据源；服务端为主，前端可补 UI 意图） */
+export const analyticsEvents = pgTable(
+  'analytics_events',
+  {
+    id: text('id').primaryKey(),
+    ts: timestamp('ts', { withTimezone: true }).notNull().defaultNow(),
+    orgId: text('org_id'),
+    userId: text('user_id'),
+    event: text('event').notNull(), // 命名规范 object.action
+    source: text('source').notNull().default('server'), // 'server' | 'web'
+    projectId: text('project_id'),
+    props: jsonb('props').$type<Record<string, unknown>>(),
+  },
+  (t) => ({ tsIdx: index('analytics_ts_idx').on(t.ts), evtIdx: index('analytics_event_idx').on(t.event) }),
+);
 
 export const staff = pgTable(
   'staff',
@@ -89,6 +112,14 @@ export const projects = pgTable(
     overview: jsonb('overview').$type<ProjectOverview>(),
     /** 固定流程状态机游标（见 shared PIPELINE_STAGE_IDS）；NULL 视为 background_check */
     currentStage: text('current_stage'),
+    /** 项目笔记（Memory）：已接受的正文条目（bullet），注入各 agent */
+    note: jsonb('note').$type<NoteItem[]>(),
+    /** 项目笔记：AI 提出、待用户确认的建议条目（不进分析） */
+    notePending: jsonb('note_pending').$type<NoteItem[]>(),
+    /** 项目笔记：有新变动未读 → 前端红点 */
+    noteUnseen: boolean('note_unseen').notNull().default(false),
+    /** 项目笔记：上次 AI 增量更新时间（用于「上次以来的新报告」） */
+    noteUpdatedAt: timestamp('note_updated_at', { withTimezone: true }),
     ownerUserId: text('owner_user_id'),
     ownerName: text('owner_name').notNull().default(''),
     radar: jsonb('radar').$type<RadarPoint[]>().notNull().default([]),
@@ -205,8 +236,10 @@ export const conversations = pgTable(
   {
     id: text('id').primaryKey(),
     projectId: text('project_id').notNull(),
-    kind: text('kind').notNull(), // 'team' | 'private'
+    kind: text('kind').notNull(), // 'team' | 'private' | 'custom'
     agentId: text('agent_id').$type<AgentId>(), // 仅 private
+    title: text('title'), // 仅 custom：会话标题
+    members: jsonb('members').$type<AgentId[]>(), // 仅 custom：成员专家
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({ projIdx: index('conversations_project_idx').on(t.projectId) }),

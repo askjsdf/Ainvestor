@@ -4,9 +4,10 @@
  * 消除此前"总监最贫、专家次之"的厚薄不一。
  */
 import { and, asc, eq } from 'drizzle-orm';
-import { AGENTS, type AgentId } from '@ainvestor/shared';
+import { AGENTS, renderNotesForContext, type AgentId, type NoteItem } from '@ainvestor/shared';
 import { db, schema } from '../db';
 import { config } from '../config';
+import { getInvestmentPrefs, renderPrefsForContext } from './prefs';
 
 function cap(s: string, n: number): string {
   if (s.length <= n) return s;
@@ -18,10 +19,16 @@ export async function loadProjectRow(projectId: string) {
   return p;
 }
 
-/** 项目档案卡（P2 落地后从 projects.factCard 读；当前回退空串） */
-export function factCardOf(proj: { factCard?: string | null } | undefined): string {
+/**
+ * 项目档案卡 + 项目笔记（Memory）。
+ * factCard = 背调派生的关键事实；笔记 = 用户确认的事实与打分口径（仅已接受正文）。
+ * 两者一起注入各 agent；笔记优先级更高，含「不纳入打分」口径。
+ */
+export function factCardOf(proj: { factCard?: string | null; note?: NoteItem[] | null } | undefined): string {
   const fc = (proj?.factCard ?? '').trim();
-  return fc ? cap(fc, config.ctx.factCardChars) : '';
+  const notes = renderNotesForContext(proj?.note ?? []);
+  const parts = [fc, notes].filter(Boolean);
+  return parts.length ? cap(parts.join('\n\n'), config.ctx.factCardChars) : '';
 }
 
 /** 全部已解析资料的完整文本（按预算） */
@@ -134,11 +141,15 @@ export async function buildProjectContext(opts: {
   reportAgentIds?: AgentId[];
 }): Promise<ProjectContext> {
   const proj = await loadProjectRow(opts.projectId);
-  const [sourcesText, reportsText, historyText] = await Promise.all([
+  const [sourcesText, reportsText, historyText, prefs] = await Promise.all([
     loadSourcesText(opts.projectId),
     loadReportsText(opts.projectId, { agentIds: opts.reportAgentIds }),
     opts.conversationId ? loadHistoryText(opts.conversationId) : Promise.resolve(''),
+    proj?.orgId ? getInvestmentPrefs(proj.orgId) : Promise.resolve(''),
   ]);
+  // factCard = 项目档案卡 + 项目笔记 + 本机构投资偏好（三者一起注入各专家）
+  const prefsBlock = renderPrefsForContext(prefs);
+  const factCard = [factCardOf(proj), prefsBlock].filter(Boolean).join('\n\n');
   return {
     proj,
     project: {
@@ -147,7 +158,7 @@ export async function buildProjectContext(opts: {
       financingRound: proj?.financingRound ?? '',
       description: proj?.description ?? '',
     },
-    factCard: factCardOf(proj),
+    factCard,
     sourcesText,
     reportsText,
     historyText,

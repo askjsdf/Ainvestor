@@ -10,11 +10,38 @@ import { db, schema } from '../db';
 import { eventHub } from '../events/hub';
 import { loadSourcesText, loadProjectRow } from './context';
 import { bochaSearch } from './search';
+import { wechatSearch, wechatToSearchHit } from './searchWechat';
+import { draftNotesFromOverview } from './notes';
 import { refreshProject } from './runner';
 import { config } from '../config';
+import type { SearchFn } from '@ainvestor/agents';
 
 const now = () => new Date().toISOString();
 const search = (q: string) => bochaSearch(q, 6);
+
+// 背景调查中受益于公众号视角的模块（其余模块纯博查，省钱）
+const WECHAT_MODULES = new Set<OverviewModuleKey>(['team', 'market', 'competition', 'risk', 'traction']);
+// 每个受益模块最多补几次微信搜索（控成本 + QPS）
+const WECHAT_PER_MODULE = Number(process.env.WXRANK_MAX_PER_MODULE ?? 2);
+
+/**
+ * 为某模块选择搜索函数：
+ * - 非受益模块 / 未配置微信 → 纯博查；
+ * - 受益模块 → 前 WECHAT_PER_MODULE 条 query 并行「博查 + 微信」，其余仅博查（闭包内计数，每模块独立）。
+ */
+function makeSearchFor(key: OverviewModuleKey): SearchFn {
+  if (!config.wechat.apiKey || !WECHAT_MODULES.has(key)) return search;
+  let wxUsed = 0;
+  return async (q: string) => {
+    const useWx = wxUsed < WECHAT_PER_MODULE; // 同步判断+自增（模块内 query 是顺序发起的）
+    if (useWx) wxUsed++;
+    const [bocha, wx] = await Promise.all([
+      bochaSearch(q, 6),
+      useWx ? wechatSearch(q, 5, 4) : Promise.resolve([]),
+    ]);
+    return [...bocha, ...wx.map(wechatToSearchHit)];
+  };
+}
 
 /** 有限并发 map */
 async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T, i: number) => Promise<R>): Promise<R[]> {
@@ -69,7 +96,7 @@ export async function runBackgroundCheck(projectId: string, model: LanguageModel
 
   await mapLimit(MODULE_KEYS, 4, async (key) => {
     const block = await runModuleAgent({
-      moduleKey: key, bpText, anchors, search, model, maxQueries: config.search.maxPerModule,
+      moduleKey: key, bpText, anchors, search: makeSearchFor(key), model, maxQueries: config.search.maxPerModule,
       onStep: (s) => emitProgress(projectId, key, s),
     }).catch((err): OverviewModule => ({ key, status: 'error', version: 1, updatedAt: now(), error: (err as Error).message, fields: {} }));
     modules[key] = block;            // 不同 key，无写冲突
@@ -78,6 +105,7 @@ export async function runBackgroundCheck(projectId: string, model: LanguageModel
 
   await persist('all', true);
   await refreshProject(projectId);   // 背景调查完成 → 刷新卡片派生数据（含已分析%）
+  void draftNotesFromOverview(projectId); // 背调后起草「项目笔记」初稿（缺失/冲突）
 }
 
 /** 按需更新指定模块（投资总监复用 / 单模块重试） */
@@ -107,7 +135,7 @@ export async function refreshOverviewModules(
 
   await mapLimit(keys, 4, async (key) => {
     const block = await runModuleAgent({
-      moduleKey: key, bpText, anchors, search, model, focus,
+      moduleKey: key, bpText, anchors, search: makeSearchFor(key), model, focus,
       maxQueries: config.search.maxPerModule, version: (prev.modules[key]?.version ?? 0) + 1,
       onStep: (s) => emitProgress(projectId, key, s),
     }).catch((err): OverviewModule => ({ key, status: 'error', version: (prev.modules[key]?.version ?? 0) + 1, updatedAt: now(), error: (err as Error).message, fields: {} }));

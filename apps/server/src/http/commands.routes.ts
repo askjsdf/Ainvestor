@@ -3,9 +3,11 @@ import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { requireAuth } from '../auth';
-import { runWorkflow, handleTeamMessage, handlePrivateMessage, intervene, retryOverviewModule, advanceProjectStage, gotoProjectStage, confirmResearch, replanResearch, confirmDueDiligenceRun, replanDueDiligence, redoDueDiligenceExpert, runFullPipeline, stopFullPipeline } from '../runtime/orchestrator';
+import { runWorkflow, handleTeamMessage, handlePrivateMessage, handleCustomMessage, intervene, retryOverviewModule, advanceProjectStage, gotoProjectStage, confirmResearch, replanResearch, confirmDueDiligenceRun, replanDueDiligence, redoDueDiligenceExpert, runFullPipeline, stopFullPipeline } from '../runtime/orchestrator';
 import type { AgentId, OverviewModuleKey } from '@ainvestor/shared';
 import { hasCredits } from '../billing';
+import { createCustomConversation } from '../runtime/conversations';
+import { track, trackActions } from '../analytics';
 
 const refsSchema = z.object({ sources: z.array(z.string()).optional(), reports: z.array(z.string()).optional() }).optional();
 
@@ -13,12 +15,14 @@ const app = new Hono();
 app.use('*', requireAuth);
 // 积分闸门：余额 < 5 时禁止一切动作（一刀切）
 app.use('*', async (c, next) => {
-  const { orgId } = c.get('auth');
+  const { orgId, sub } = c.get('auth');
   if (!(await hasCredits(orgId))) {
+    void track('credits.gate_blocked', { orgId, userId: sub, props: { path: c.req.path } }); // 想用没钱 = 充值信号
     return c.json({ error: '积分不足（余额少于 5），请联系客服充值', code: 'NO_CREDITS' }, 402);
   }
   await next();
 });
+app.use('*', trackActions);
 
 async function owns(projectId: string, orgId: string) {
   const [p] = await db
@@ -204,6 +208,30 @@ app.post('/projects/:id/private/:agentId/messages', async (c) => {
   const body = privateMsgSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
   void handlePrivateMessage(pid, c.req.param('agentId') as AgentId, body.data.text, body.data.refs);
+  return c.json({ accepted: true }, 202);
+});
+
+// 自定义群聊：新建（用户拉若干专家开新对话）
+const createConvSchema = z.object({ title: z.string().optional(), members: z.array(z.string()).min(1) });
+app.post('/projects/:id/conversations', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const body = createConvSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  const conv = await createCustomConversation(pid, body.data.title ?? '', body.data.members as AgentId[]);
+  return c.json(conv, 201);
+});
+
+// 自定义群聊：发言（不 @ → 全体成员依次答；@ → 仅被 @ 的成员）
+const customMsgSchema = z.object({ text: z.string().min(1), mentions: z.array(z.string()).optional(), refs: refsSchema });
+app.post('/projects/:id/conversations/:cid/messages', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const body = customMsgSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  void handleCustomMessage(pid, c.req.param('cid'), body.data.text, (body.data.mentions ?? []) as AgentId[], body.data.refs);
   return c.json({ accepted: true }, 202);
 });
 

@@ -189,7 +189,7 @@ export function directorKeywordFallback(command: string): DirectorPlan {
   const t = command.toLowerCase();
   if (t.includes('初筛')) return { workflowId: 'preliminary_screening', narration: '好的，我让小林做初筛分析。' };
   if (t.includes('尽调') || t.includes('调查')) return { workflowId: 'due_diligence', narration: '好，启动五专家并行尽调。' };
-  if (t.includes('综合') || t.includes('可投')) return { workflowId: 'investment_analysis', narration: '让刘老师做综合可投性分析。' };
+  if (t.includes('综合') || t.includes('可投')) return { workflowId: 'investment_analysis', narration: '让刘老师做综合投资价值分析。' };
   if (t.includes('质疑') || t.includes('风险') || t.includes('反对')) return { workflowId: 'devils_advocate', narration: '让老周从失败视角做风险质疑。' };
   if (t.includes('投委') || t.includes('决策') || t.includes('投票')) return { workflowId: 'ic_decision', narration: '召开投委会，让老陈主持决策。' };
   if (t.includes('财务') || t.includes('现金')) return { workflowId: 'due_diligence', narration: '好，安排五专家做完整尽调（含财务）。' };

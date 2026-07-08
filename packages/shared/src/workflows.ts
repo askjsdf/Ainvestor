@@ -122,7 +122,7 @@ export const WORKFLOW_DEFS: WorkflowDef[] = [
   {
     id: 'investment_analysis',
     title: '综合投资分析',
-    desc: '跨维度交叉验证，形成综合可投性分析报告',
+    desc: '跨维度交叉验证，形成综合投资价值分析报告',
     category: 'analysis',
     icon: 'LineChart',
     agentIds: ['investment_analyst'],
@@ -165,8 +165,8 @@ export const WORKFLOW_DEFS: WorkflowDef[] = [
   // ⑤ 投委会决策
   {
     id: 'ic_decision',
-    title: '投委会决策',
-    desc: '投委会现场讨论（多方交锋）+ 主席出具投资意见书',
+    title: '投委会研讨',
+    desc: '投委会现场讨论（多方交锋）+ 主席出具《投资分析与建议书》',
     category: 'analysis',
     icon: 'Gavel',
     agentIds: ['investment_analyst', 'devils_advocate', 'financial_analyst', 'market_researcher', 'investment_manager'],
@@ -174,7 +174,7 @@ export const WORKFLOW_DEFS: WorkflowDef[] = [
       {
         type: 'meeting',
         agents: ['investment_analyst', 'market_researcher', 'financial_analyst', 'devils_advocate'],
-        topic: '是否投资本项目？请各位结合尽调结论陈述立场并相互交锋',
+        topic: '本项目的关键亮点、核心顾虑与推进条件是什么？请各位结合尽调结论陈述判断、倾向与前提，并相互交锋（提供分析建议，不替投资人裁决投/不投）',
         inputs: [
           'sources', 'preliminary_screening',
           'tech_savvy_master', 'business_analyst', 'market_researcher',
@@ -303,7 +303,7 @@ export const PIPELINE_STAGES: PipelineStageDef[] = [
   },
   { id: 'investment_analysis', title: '综合投资分析', agentId: 'investment_analyst' },
   { id: 'devils_advocate', title: '反对派质疑', agentId: 'devils_advocate' },
-  { id: 'ic_decision', title: '投委会意见书', agentId: 'investment_manager', kind: 'report' },
+  { id: 'ic_decision', title: '投委会研判', agentId: 'investment_manager', kind: 'report' },
   { id: 'gen_memo', title: '投资备忘录', agentId: 'investment_manager', kind: 'memo' },
 ];
 

@@ -8,7 +8,7 @@ import type { OverviewAnchors, OverviewModule, OverviewModuleKey, OverviewField,
 
 export type StepFn = (s: OverviewStep) => void;
 import { moduleConfig, type FieldDef } from './modules';
-import { AnchorsSchema, ExtractSchema, SynthSchema } from './schema';
+import { AnchorsSchema, ExtractSchema, SynthSchema, type ExtractOut } from './schema';
 
 /** 注入给引擎的搜索结果项 */
 export interface SearchHit { title: string; url: string; snippet: string; }
@@ -91,25 +91,41 @@ export async function runModuleAgent(opts: ModuleAgentOpts): Promise<OverviewMod
     step('info', `${cfg.label} · 提取 BP 字段…`);
 
     // ① 抽取 + 规划
-    const fieldList = cfg.fields
-      .map((f) => {
-        const dh = vizDataHint(f.viz);
-        return `- ${f.id}（${f.label}）${f.hint ? `：${f.hint}` : ''}${f.verifiable ? ' [可外部核实]' : ''}${dh ? ` 〔data 填 JSON：${dh}〕` : ''}`;
-      })
-      .join('\n');
-    const { object: ex } = await withRetry(() => generateObject({
+    // 脆弱点隔离：带 `data` 的图表 JSON（内嵌大量引号）是 DeepSeek 破坏输出 JSON 的主因（竞争 table / 牵引 timeline 最甚）。
+    // 三层兜底：先尽力带 data → 失败降级为纯文本抽取（near-bulletproof，暂缺图表）→ 再失败给空 BP 线（模块仍完成，绝不 error）。
+    const buildFieldList = (withData: boolean) =>
+      cfg.fields
+        .map((f) => {
+          const dh = withData ? vizDataHint(f.viz) : undefined;
+          return `- ${f.id}（${f.label}）${f.hint ? `：${f.hint}` : ''}${f.verifiable ? ' [可外部核实]' : ''}${dh ? ` 〔可选 data 填标准 JSON：${dh}；拿不准就省略 data〕` : ''}`;
+        })
+        .join('\n');
+    const runExtract = (withData: boolean) => generateObject({
       model,
       schema: ExtractSchema,
       system: '你是投资分析助理。从项目资料中客观抽取指定模块的字段，只抽事实、不评价。' +
         '每个字段尽量写得充分具体（可 1-2 句、含关键数字/名称/背景），不要只写孤词；确实未提及才写"未披露"。尽量给出 BP 页码（PDF 页，封面=1）。',
       prompt:
-        `# 模块：${cfg.label}\n${cfg.extractHint}\n\n# 需要抽取的字段（用这些 id）\n${fieldList}\n` +
+        `# 模块：${cfg.label}\n${cfg.extractHint}\n\n# 需要抽取的字段（用这些 id）\n${buildFieldList(withData)}\n` +
         (focus ? `\n# 本次侧重\n${focus}\n` : '') +
         `\n# 行业级 query 规划：为本模块提出 ${maxQueries} 条以内的检索词，优先"品类/行业/政策/可比公司"等高内容量方向（小公司本身搜不到），人物类需带知名机构强消歧。\n` +
-        `\n# 资料（BP + 补充）\n${cap(bpText)}\n\n# 公司锚点\n公司：${anchors.companyName}｜品类：${anchors.category || anchors.sector}｜创始人：${anchors.founders.join('、')}`,
+        `\n# 资料（BP + 补充）\n${cap(bpText)}\n\n# 公司锚点\n公司：${anchors.companyName}｜品类：${anchors.category || anchors.sector}｜创始人：${anchors.founders.join('、')}` +
+        `\n\n【硬性约束】各字段 value 文本内部不要使用英文双引号 "（需要时用中文「」）；${withData ? 'data 若填必须是转义正确的合法 JSON，拿不准宁可省略 data。' : '本次不要输出 data 字段，只填 value 文本。'}`,
       temperature: 0.2,
       maxTokens: 1600,
-    }), 3);
+    });
+    let ex: ExtractOut;
+    try {
+      ex = (await withRetry(() => runExtract(true), 2)).object; // 尽力带图表 data
+    } catch {
+      step('info', '结构化抽取失败，降级为纯文本抽取（字段照出，暂缺图表）');
+      try {
+        ex = (await withRetry(() => runExtract(false), 2)).object; // 纯文本，极稳
+      } catch {
+        step('info', 'BP 抽取失败，降级为仅外部线');
+        ex = { fields: [], queries: cfg.searchTemplates(anchors) }; // 最终兜底：模块仍完成，不 error
+      }
+    }
     const bpById = new Map(ex.fields.map((f) => [f.id, f]));
 
     const fields: Record<string, OverviewField> = {};

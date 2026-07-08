@@ -11,11 +11,14 @@ import { refreshFactCard } from '../runtime/orchestrator';
 import { eventHub } from '../events/hub';
 import { config } from '../config';
 import { hasCredits } from '../billing';
+import { addSector } from '../runtime/sectors';
+import { trackActions } from '../analytics';
 
 const NO_CREDITS = { error: '积分不足（余额少于 5），请联系客服充值', code: 'NO_CREDITS' } as const;
 
 const app = new Hono();
 app.use('*', requireAuth);
+app.use('*', trackActions);
 
 /** 后台解析上传文件（图片型走 GLM-4V）：完成后更新状态 + 广播 + 重建档案卡 */
 async function parseSourceAsync(id: string, projectId: string, buf: Buffer, name: string): Promise<void> {
@@ -78,6 +81,7 @@ app.post('/projects', async (c) => {
       { subject: '产品', score: 0, fullMark: 100 },
     ],
   });
+  void addSector(orgId, body.data.industry); // 记忆赛道，供下次直接选
   const [p] = await db.select().from(schema.projects).where(eq(schema.projects.id, id)).limit(1);
   return c.json(toProjectDTO(p));
 });

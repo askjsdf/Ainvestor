@@ -15,6 +15,7 @@ import {
 import type { Report } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { useUiStore } from '@/store/uiStore';
+import { track } from '@/lib/track';
 import { SourcesPanel } from './SourcesPanel';
 import { AnalysisStage } from './AnalysisStage';
 import { StudioPanel } from './StudioPanel';
@@ -37,7 +38,7 @@ export function WorkstationPage() {
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [leftWidth, setLeftWidth] = useState(256);
   const [rightWidth, setRightWidth] = useState(288);
-  const [analysisMode, setAnalysisMode] = useState<'overview' | 'office' | 'chat'>('chat');
+  const [analysisMode, setAnalysisMode] = useState<'overview' | 'office' | 'chat' | 'notes'>('chat');
 
   useEffect(() => {
     if (projectId) void enter(projectId);
@@ -48,6 +49,16 @@ export function WorkstationPage() {
   useEffect(() => {
     if (researchPhase !== 'idle') setAnalysisMode('chat');
   }, [researchPhase]);
+
+  // 埋点：工作台 Tab 切换
+  useEffect(() => {
+    if (projectId) track('workspace.tab', { projectId, props: { mode: analysisMode } });
+  }, [analysisMode, projectId]);
+
+  // 埋点：查看报告
+  useEffect(() => {
+    if (openReport && projectId) track('report.viewed', { projectId, props: { reportId: openReport.id, agentId: openReport.agentId, title: openReport.title } });
+  }, [openReport, projectId]);
 
   const startSidebarResize = (side: 'left' | 'right', event: ReactMouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -209,6 +220,9 @@ export function WorkstationPage() {
             <SourcesPanel
               onCollapse={() => setLeftCollapsed(true)}
               onOpenConversation={() => setAnalysisMode('chat')}
+              notesActive={analysisMode === 'notes'}
+              onOpenNotes={() => setAnalysisMode('notes')}
+              onExitNotes={() => setAnalysisMode('chat')}
             />
             <button
               type="button"

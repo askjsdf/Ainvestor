@@ -1,21 +1,101 @@
 /**
- * 后台手动加分（充值）。在运行中的服务内调用（PGlite 单进程，不能另起脚本开同一库）。
- * 用共享密钥 ADMIN_TOKEN 保护；未设置该环境变量则整体禁用。
- * 用法：curl -X POST .../api/admin/grant-credits -H "X-Admin-Token: xxx" -d '{"email":"a@b.com","amount":500}'
+ * 运营后台 API（/api/admin/*）。全部经此接口读数据，绝不在库外另起进程（PGlite 单进程铁律）。
+ * 鉴权：共享口令 ADMIN_TOKEN（X-Admin-Token 头）。未设置该 env → 整块禁用（403）。
+ * 承载页面见 apps/server/admin.html（由 index.ts 在 /admin 静态托管）。
  */
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
-import { db, schema } from '../db';
+import { db, schema, toReportDTO } from '../db';
 import { grantCredits } from '../billing';
+import { track } from '../analytics';
+import { getOverview, getAccounts, getAccountDetail, getTimeseries, getConversationMessages } from '../analytics/admin';
+import { storage } from '../storage';
+import { exportDocuments } from '../export';
 
 const app = new Hono();
 
-const bodySchema = z.object({ email: z.string().email(), amount: z.number().int() });
-app.post('/grant-credits', async (c) => {
+/** 校验管理员口令；未设 ADMIN_TOKEN 一律 403 */
+function checkToken(c: { req: { header: (k: string) => string | undefined } }): boolean {
   const token = process.env.ADMIN_TOKEN;
-  if (!token || c.req.header('X-Admin-Token') !== token) return c.json({ error: 'forbidden', code: 'FORBIDDEN' }, 403);
-  const body = bodySchema.safeParse(await c.req.json().catch(() => ({})));
+  return !!token && c.req.header('X-Admin-Token') === token;
+}
+const forbidden = { error: 'forbidden', code: 'FORBIDDEN' } as const;
+
+// 登录：口令校验（前端拿它当密码，成功后把口令存起来，之后每次带 X-Admin-Token 头）
+app.post('/login', async (c) => {
+  const body = z.object({ token: z.string() }).safeParse(await c.req.json().catch(() => ({})));
+  const token = process.env.ADMIN_TOKEN;
+  if (!token) return c.json({ error: '后台未启用（未配置 ADMIN_TOKEN）', code: 'DISABLED' }, 403);
+  if (!body.success || body.data.token !== token) return c.json({ error: '口令错误', code: 'INVALID' }, 401);
+  return c.json({ ok: true });
+});
+
+// 顶部 KPI
+app.get('/overview', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  return c.json(await getOverview());
+});
+
+// 账号列表
+app.get('/accounts', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  return c.json({ accounts: await getAccounts() });
+});
+
+// 单账号下钻
+app.get('/accounts/:orgId', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  const detail = await getAccountDetail(c.req.param('orgId'));
+  if (!detail) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  return c.json(detail);
+});
+
+// 某会话完整消息（按需加载）
+app.get('/conversations/:cid/messages', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  return c.json({ messages: await getConversationMessages(c.req.param('cid')) });
+});
+
+// 下载上传原文件
+app.get('/download/source/:sid', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  const [s] = await db.select().from(schema.sources).where(eq(schema.sources.id, c.req.param('sid'))).limit(1);
+  if (!s?.storageKey) return c.json({ error: 'no file', code: 'NOT_FOUND' }, 404);
+  const buf = await storage.get(s.storageKey);
+  if (!buf) return c.json({ error: 'no file', code: 'NOT_FOUND' }, 404);
+  c.header('Content-Type', 'application/octet-stream');
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(s.name)}`);
+  return c.body(new Uint8Array(buf));
+});
+
+// 下载 AI 报告（PDF）
+app.get('/download/report/:rid', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  const [r] = await db.select().from(schema.reports).where(eq(schema.reports.id, c.req.param('rid'))).limit(1);
+  if (!r) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  const [proj] = await db.select({ name: schema.projects.name }).from(schema.projects).where(eq(schema.projects.id, r.projectId)).limit(1);
+  const name = proj?.name ?? '项目';
+  const { buffer, ext, mime } = await exportDocuments([toReportDTO(r)], 'pdf', name);
+  c.header('Content-Type', mime);
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${name}-${r.title}.${ext}`)}`);
+  return c.body(new Uint8Array(buffer));
+});
+
+// 时序（近 N 天）
+app.get('/timeseries', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  const days = Math.min(90, Math.max(7, Number(c.req.query('days') ?? 30)));
+  return c.json({ series: await getTimeseries(days) });
+});
+
+// 充值（按邮箱加分）
+const grantSchema = z.object({ email: z.string().email(), amount: z.number().int() });
+app.post('/grant-credits', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  const body = grantSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
 
   const [u] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, body.data.email)).limit(1);
@@ -24,6 +104,7 @@ app.post('/grant-credits', async (c) => {
   if (!s) return c.json({ error: 'org not found', code: 'NOT_FOUND' }, 404);
 
   const balance = await grantCredits(s.orgId, body.data.amount, 'grant');
+  void track('credits.granted', { orgId: s.orgId, userId: u.id, props: { amount: body.data.amount, by: 'admin' } });
   return c.json({ ok: true, orgId: s.orgId, balance });
 });
 
