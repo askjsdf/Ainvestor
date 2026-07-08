@@ -30,7 +30,7 @@ export const organizations = pgTable('organizations', {
   name: text('name').notNull(),
   type: text('type').notNull().default('VC'),
   /** 账号积分余额（每账号=独立 org）。初始 500；每产出一份报告扣 5 */
-  credits: integer('credits').notNull().default(500),
+  credits: integer('credits').notNull().default(300),
   /** 账号级投资偏好（纯 markdown，用户手填，分析时注入上下文） */
   investmentPrefs: text('investment_prefs'),
   /** 账号级赛道记忆（新建项目输入过的赛道，下次可直接选） */

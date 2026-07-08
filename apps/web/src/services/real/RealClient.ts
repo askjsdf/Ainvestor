@@ -362,7 +362,7 @@ export class RealClient implements AInvestorClient {
     return this.req<{ name: string; email: string; role: string; avatar: string; orgName: string }>('/api/settings/profile');
   }
 
-  async updateProfile(input: { name: string; orgName?: string; avatar?: string }): Promise<User> {
+  async updateProfile(input: { name: string; orgName?: string; avatar?: string; role?: string }): Promise<User> {
     const r = await this.req<{ user: User }>('/api/settings/profile', { method: 'PUT', body: JSON.stringify(input) });
     this.user = r.user;
     localStorage.setItem(USER_KEY, JSON.stringify(r.user));

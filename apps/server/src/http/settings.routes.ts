@@ -66,14 +66,16 @@ const profileSchema = z.object({
   name: z.string().min(1),
   orgName: z.string().optional(),
   avatar: z.string().max(400_000).optional(),
+  role: z.string().max(40).optional(),
 });
 app.put('/profile', async (c) => {
   const { sub, orgId } = c.get('auth');
   const body = profileSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
-  const { name, orgName, avatar } = body.data;
-  const patch: { name: string; avatar?: string } = { name: name.trim() };
+  const { name, orgName, avatar, role } = body.data;
+  const patch: { name: string; avatar?: string; role?: string } = { name: name.trim() };
   if (avatar && (avatar.startsWith('data:image/') || avatar.startsWith('http'))) patch.avatar = avatar;
+  if (role !== undefined && role.trim()) patch.role = role.trim();
   await db.update(schema.users).set(patch).where(eq(schema.users.id, sub));
   if (orgName && orgName.trim()) {
     await db.update(schema.organizations).set({ name: orgName.trim() }).where(eq(schema.organizations.id, orgId));

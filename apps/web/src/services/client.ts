@@ -186,7 +186,7 @@ export interface AInvestorClient {
   /** 读个人资料（含机构名，供设置页回填） */
   getProfile(): Promise<{ name: string; email: string; role: string; avatar: string; orgName: string }>;
   /** 更新个人资料（名称 / 机构名 / 头像 dataURL） */
-  updateProfile(input: { name: string; orgName?: string; avatar?: string }): Promise<User>;
+  updateProfile(input: { name: string; orgName?: string; avatar?: string; role?: string }): Promise<User>;
   /** 修改密码 */
   changePassword(oldPassword: string, newPassword: string): Promise<void>;
   /** 积分：余额 + 流水明细 */

@@ -5,8 +5,8 @@
  *       每模块「AI过程」按钮查看持久化的调研动作（调试用）。
  */
 import { useMemo, useState } from 'react';
-import { Loader2, ScanSearch, RotateCw, FileSearch, Activity, X, Search, Link2, Download } from 'lucide-react';
-import type { OverviewField, OverviewFieldStatus, OverviewModule, OverviewModuleKey, OverviewStep, ProjectOverview } from '@ainvestor/shared';
+import { Loader2, ScanSearch, RotateCw, FileSearch, Activity, Search, Link2, Download } from 'lucide-react';
+import type { OverviewField, OverviewFieldStatus, OverviewModule, OverviewModuleKey, ProjectOverview } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { client } from '@/services';
 
@@ -48,13 +48,11 @@ export function OverviewView() {
   const progress = useWorkstationStore((s) => s.overviewProgress);
   const startWorkflow = useWorkstationStore((s) => s.startWorkflow);
   const retry = useWorkstationStore((s) => s.retryOverviewModule);
-  const [traceKey, setTraceKey] = useState<OverviewModuleKey | null>(null);
 
   if (!overview || overview.status === 'idle') return <EmptyState onStart={() => startWorkflow('background_check')} />;
 
   const isRunning = overview.status === 'running';
   const canExport = overview.status === 'ready' || overview.status === 'partial';
-  const traceModule = traceKey ? overview.modules[traceKey] : undefined;
 
   return (
     <div className="ios26-card-subtle h-full overflow-y-auto custom-scrollbar rounded-[14px]">
@@ -69,10 +67,9 @@ export function OverviewView() {
         <Summary overview={overview} />
         {MODULES.map((m) => (
           <ModuleCard key={m.key} meta={m} block={overview.modules[m.key]} phase={progress.phase[m.key]}
-            onRetry={() => retry(m.key)} onTrace={() => setTraceKey(m.key)} />
+            onRetry={() => retry(m.key)} />
         ))}
       </div>
-      {traceKey && <TraceModal label={MODULE_LABEL[traceKey]} block={traceModule} onClose={() => setTraceKey(null)} />}
     </div>
   );
 }
@@ -267,8 +264,8 @@ function SumCard({ title, color, items, empty }: { title: string; color: string;
 }
 
 // ---------- module card ----------
-function ModuleCard({ meta, block, phase, onRetry, onTrace }: {
-  meta: typeof MODULES[number]; block?: OverviewModule; phase?: string; onRetry: () => void; onTrace: () => void;
+function ModuleCard({ meta, block, phase, onRetry }: {
+  meta: typeof MODULES[number]; block?: OverviewModule; phase?: string; onRetry: () => void;
 }) {
   const isRunning = !block || block.status === 'running';
   const isError = block?.status === 'error';
@@ -280,12 +277,6 @@ function ModuleCard({ meta, block, phase, onRetry, onTrace }: {
         {block && block.status === 'ready' && <span className="text-[10px] text-[var(--ios26-faint)]">v{block.version}</span>}
         {isRunning && <Loader2 size={12} className="animate-spin text-[var(--ios26-muted)]" />}
         <div className="ml-auto flex items-center gap-1.5">
-          {block?.trace?.length ? (
-            <button onClick={onTrace} title="查看完整 AI 调研过程（调试）"
-              className="ios26-icon-button flex items-center gap-1 rounded-[9px] px-2 py-1 text-[10.5px] font-bold">
-              <Activity size={11} /> AI过程
-            </button>
-          ) : null}
           {!isRunning && (
             <button onClick={onRetry} title="基于最新资料 + 外部搜索重做该模块"
               className="ios26-icon-button flex items-center gap-1 rounded-[9px] px-2 py-1 text-[10.5px] font-bold">
@@ -370,35 +361,6 @@ function BackgroundBlock({ text, refs }: { text: string; refs?: Ref[] }) {
     <div className="mt-2.5 rounded-[10px] p-3" style={{ background: 'var(--ov-ext-bg)' }}>
       <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold" style={{ color: 'var(--ov-ext)' }}>🌐 外部行业背景</div>
       <p className="text-[12.5px] leading-relaxed text-[var(--ios26-text)]"><CitedText text={text} refs={refs} /></p>
-    </div>
-  );
-}
-
-// ---------- AI 过程 modal ----------
-function TraceModal({ label, block, onClose }: { label: string; block?: OverviewModule; onClose: () => void }) {
-  const trace: OverviewStep[] = block?.trace ?? [];
-  const icon = (k: string) => k === 'search' ? '🔍' : k === 'conflict' ? '⚡' : k === 'done' ? '✓' : k === 'error' ? '✕' : k === 'synth' ? '⚖️' : '·';
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-6 backdrop-blur-sm" onClick={onClose}>
-      <div className="ios26-card flex max-h-[80vh] w-full max-w-xl flex-col overflow-hidden rounded-[16px]" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-[var(--ios26-border)] px-5 py-3">
-          <h3 className="flex items-center gap-1.5 text-sm font-black text-[var(--ios26-text)]"><Activity size={14} /> AI 调研过程 · {label}</h3>
-          <button onClick={onClose} className="ios26-icon-button rounded-[10px] p-1.5"><X size={16} /></button>
-        </div>
-        <div className="custom-scrollbar flex-1 overflow-y-auto p-4">
-          {trace.length ? (
-            <ol className="space-y-1.5">
-              {trace.map((s, i) => (
-                <li key={i} className="flex items-start gap-2 text-[12.5px] leading-relaxed">
-                  <span className="mt-[1px] flex-shrink-0 tabular-nums text-[var(--ios26-faint)]">{String(i + 1).padStart(2, '0')}</span>
-                  <span className="flex-shrink-0">{icon(s.kind)}</span>
-                  <span className={s.kind === 'conflict' ? 'text-[var(--ov-conflict)]' : s.kind === 'error' ? 'text-[var(--ov-conflict)]' : s.kind === 'done' ? 'text-[var(--ov-verify)]' : 'text-[var(--ios26-text)]'}>{s.text}</span>
-                </li>
-              ))}
-            </ol>
-          ) : <p className="text-[12.5px] text-[var(--ios26-muted)]">无调研记录。</p>}
-        </div>
-      </div>
     </div>
   );
 }

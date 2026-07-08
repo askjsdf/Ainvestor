@@ -7,7 +7,8 @@ import type { AgentId } from './agents';
 
 // ============== 用户与机构 ==============
 
-export type UserRole = 'im' | 'partner' | 'admin' | 'founder';
+// 已知系统角色 + 允许用户自定义职务文本（(string & {}) 保留已知值的自动补全）
+export type UserRole = 'im' | 'partner' | 'admin' | 'founder' | (string & {});
 
 export interface User {
   id: string;

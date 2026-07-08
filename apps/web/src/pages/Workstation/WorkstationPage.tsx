@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -40,6 +40,12 @@ export function WorkstationPage() {
   const [rightWidth, setRightWidth] = useState(288);
   const [analysisMode, setAnalysisMode] = useState<'overview' | 'office' | 'chat' | 'notes'>('chat');
 
+  // 切换中心视图模式时，同时退出正在查看的产出物（否则 DocView 优先级更高，切不过去）
+  const changeMode = useCallback((mode: 'overview' | 'office' | 'chat' | 'notes') => {
+    setOpenReport(null);
+    setAnalysisMode(mode);
+  }, []);
+
   useEffect(() => {
     if (projectId) void enter(projectId);
     return () => leave();
@@ -47,8 +53,8 @@ export function WorkstationPage() {
 
   // 深度研究启动 → 切到聊天视图，让用户在对话框里看到计划卡/调研过程
   useEffect(() => {
-    if (researchPhase !== 'idle') setAnalysisMode('chat');
-  }, [researchPhase]);
+    if (researchPhase !== 'idle') changeMode('chat');
+  }, [researchPhase, changeMode]);
 
   // 埋点：工作台 Tab 切换
   useEffect(() => {
@@ -136,45 +142,43 @@ export function WorkstationPage() {
           </div>
         </div>
 
-        {!openReport && (
-          <div className="flex flex-1 justify-center px-4">
-            <div className="ios26-segment flex gap-0.5 rounded-[13px] p-0.5">
-              <button
-                onClick={() => setAnalysisMode('overview')}
-                className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition-all ${
-                  analysisMode === 'overview'
-                    ? 'ios26-segment-active'
-                    : 'text-neutral-500 hover:text-neutral-900'
-                }`}
-              >
-                <LayoutDashboard size={14} />
-                总览
-              </button>
-              <button
-                onClick={() => setAnalysisMode('chat')}
-                className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition-all ${
-                  analysisMode === 'chat'
-                    ? 'ios26-segment-active'
-                    : 'text-neutral-500 hover:text-neutral-900'
-                }`}
-              >
-                <MessagesSquare size={14} />
-                聊天
-              </button>
-              <button
-                onClick={() => setAnalysisMode('office')}
-                className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition-all ${
-                  analysisMode === 'office'
-                    ? 'ios26-segment-active'
-                    : 'text-neutral-500 hover:text-neutral-900'
-                }`}
-              >
-                <Building2 size={14} />
-                办公室
-              </button>
-            </div>
+        <div className="flex flex-1 justify-center px-4">
+          <div className="ios26-segment flex gap-0.5 rounded-[13px] p-0.5">
+            <button
+              onClick={() => changeMode('overview')}
+              className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition-all ${
+                !openReport && analysisMode === 'overview'
+                  ? 'ios26-segment-active'
+                  : 'text-neutral-500 hover:text-neutral-900'
+              }`}
+            >
+              <LayoutDashboard size={14} />
+              总览
+            </button>
+            <button
+              onClick={() => changeMode('chat')}
+              className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition-all ${
+                !openReport && analysisMode === 'chat'
+                  ? 'ios26-segment-active'
+                  : 'text-neutral-500 hover:text-neutral-900'
+              }`}
+            >
+              <MessagesSquare size={14} />
+              聊天
+            </button>
+            <button
+              onClick={() => changeMode('office')}
+              className={`flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition-all ${
+                !openReport && analysisMode === 'office'
+                  ? 'ios26-segment-active'
+                  : 'text-neutral-500 hover:text-neutral-900'
+              }`}
+            >
+              <Building2 size={14} />
+              办公室
+            </button>
           </div>
-        )}
+        </div>
 
         <div className="flex items-center gap-2">
           {running ? (
@@ -183,7 +187,7 @@ export function WorkstationPage() {
             </span>
           ) : (
             <span className="ios26-chip flex items-center gap-1.5 rounded-[12px] px-2.5 py-1 text-[11px] font-bold text-neutral-900">
-              <Circle size={8} className="fill-current" /> 团队就绪
+              <Circle size={8} className="fill-green-500 text-green-500" /> 团队就绪
             </span>
           )}
           <div className="ml-1 flex items-center gap-1 border-l border-black/10 pl-2">
@@ -219,10 +223,10 @@ export function WorkstationPage() {
           <div className="relative h-full flex-shrink-0" style={{ width: leftWidth }}>
             <SourcesPanel
               onCollapse={() => setLeftCollapsed(true)}
-              onOpenConversation={() => setAnalysisMode('chat')}
-              notesActive={analysisMode === 'notes'}
-              onOpenNotes={() => setAnalysisMode('notes')}
-              onExitNotes={() => setAnalysisMode('chat')}
+              onOpenConversation={() => changeMode('chat')}
+              notesActive={!openReport && analysisMode === 'notes'}
+              onOpenNotes={() => changeMode('notes')}
+              onExitNotes={() => changeMode('chat')}
             />
             <button
               type="button"
@@ -238,7 +242,7 @@ export function WorkstationPage() {
           onCloseReport={() => setOpenReport(null)}
           onOpenReport={setOpenReport}
           mode={analysisMode}
-          onModeChange={setAnalysisMode}
+          onModeChange={changeMode}
         />
         {rightCollapsed ? (
           <div className="flex h-full flex-shrink-0 items-start">
@@ -261,7 +265,7 @@ export function WorkstationPage() {
               aria-label="拖动调整右侧栏宽度"
               className="absolute -left-2 top-8 z-20 h-[calc(100%-4rem)] w-4 cursor-col-resize"
             />
-            <StudioPanel onOpenReport={setOpenReport} onCollapse={() => setRightCollapsed(true)} />
+            <StudioPanel onOpenReport={setOpenReport} onCollapse={() => setRightCollapsed(true)} onOpenOverview={() => changeMode('overview')} />
           </div>
         )}
       </div>

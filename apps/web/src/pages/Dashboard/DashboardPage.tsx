@@ -47,7 +47,6 @@ export function DashboardPage() {
   const tabs: { id: Filter; label: string; count: number }[] = [
     { id: 'all', label: '全部项目', count: counts.all },
     { id: 'mine', label: '我负责', count: counts.mine },
-    { id: 'archived', label: '已归档', count: counts.archived },
   ];
 
   return (

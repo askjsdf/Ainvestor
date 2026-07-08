@@ -195,3 +195,71 @@ export async function getTimeseries(days = 30) {
   }
   return out;
 }
+
+// ─── 邀请码管理（运营后台）──────────────────────────────────────────────────
+type InviteStatus = 'all' | 'available' | 'used' | 'expired';
+const INV_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 去掉易混的 O/0/I/1
+function genInviteCode(): string {
+  const seg = () => Array.from({ length: 4 }, () => INV_ALPHABET[Math.floor(Math.random() * INV_ALPHABET.length)]).join('');
+  return `AINV-${seg()}-${seg()}`;
+}
+
+/** 列出邀请码 + 汇总（可按状态/关键词过滤）；已用码带使用者邮箱 */
+export async function listInvites(status: InviteStatus = 'all', q = '') {
+  const { inviteCodes: I, users: U } = schema;
+  const rows = await db
+    .select({
+      code: I.code, note: I.note, createdAt: I.createdAt, expiresAt: I.expiresAt,
+      usedAt: I.usedAt, usedByEmail: U.email, usedByName: U.name,
+    })
+    .from(I)
+    .leftJoin(U, eq(I.usedByUserId, U.id))
+    .orderBy(desc(I.createdAt));
+  const now = Date.now();
+  const withStatus = rows.map((r) => ({
+    ...r,
+    status: r.usedAt ? 'used' : (r.expiresAt && r.expiresAt.getTime() < now ? 'expired' : 'available'),
+  }));
+  const summary = {
+    total: withStatus.length,
+    available: withStatus.filter((r) => r.status === 'available').length,
+    used: withStatus.filter((r) => r.status === 'used').length,
+    expired: withStatus.filter((r) => r.status === 'expired').length,
+  };
+  let list = withStatus;
+  if (status !== 'all') list = list.filter((r) => r.status === status);
+  const s = q.trim().toLowerCase();
+  if (s) list = list.filter((r) => r.code.toLowerCase().includes(s) || (r.note || '').toLowerCase().includes(s) || (r.usedByEmail || '').toLowerCase().includes(s));
+  return { summary, invites: list };
+}
+
+/** 新增邀请码：批量生成（count）或手动指定（codes）。已存在的码跳过。返回实际新建的码。 */
+export async function createInvites(opts: { count?: number; codes?: string[]; note?: string }) {
+  const note = (opts.note ?? '').trim() || 'admin';
+  let candidates: string[] = [];
+  if (opts.codes?.length) {
+    candidates = [...new Set(opts.codes.map((c) => c.trim().toUpperCase()).filter(Boolean))];
+  } else {
+    const n = Math.min(200, Math.max(1, Math.floor(opts.count ?? 1)));
+    const set = new Set<string>();
+    let guard = 0;
+    while (set.size < n && guard < n * 40) { set.add(genInviteCode()); guard++; }
+    candidates = [...set];
+  }
+  const created: string[] = [];
+  for (const code of candidates) {
+    const r = await db.insert(schema.inviteCodes).values({ code, note }).onConflictDoNothing().returning({ code: schema.inviteCodes.code });
+    if (r.length) created.push(r[0].code);
+  }
+  return { created, requested: candidates.length };
+}
+
+/** 删除未使用的邀请码（已使用的拒删，保留审计）。 */
+export async function deleteInvite(code: string): Promise<'ok' | 'used' | 'notfound'> {
+  const c = code.trim().toUpperCase();
+  const [row] = await db.select({ usedAt: schema.inviteCodes.usedAt }).from(schema.inviteCodes).where(eq(schema.inviteCodes.code, c)).limit(1);
+  if (!row) return 'notfound';
+  if (row.usedAt) return 'used';
+  await db.delete(schema.inviteCodes).where(eq(schema.inviteCodes.code, c));
+  return 'ok';
+}

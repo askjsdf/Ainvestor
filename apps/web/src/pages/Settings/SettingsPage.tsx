@@ -253,6 +253,7 @@ function ProfileSection() {
   const [name, setName] = useState(user?.name ?? '');
   const [orgName, setOrgName] = useState('');
   const [avatar, setAvatar] = useState(user?.avatar ?? '');
+  const [role, setRole] = useState(user?.role ?? '');
   const [saved, setSaved] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -264,6 +265,7 @@ function ProfileSection() {
       setName(p.name);
       setOrgName(p.orgName);
       setAvatar(p.avatar);
+      setRole(p.role ? (ROLE_LABEL[p.role] ?? p.role) : '');
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
@@ -280,7 +282,7 @@ function ProfileSection() {
   };
 
   const save = async () => {
-    const updated = await client.updateProfile({ name, orgName, avatar });
+    const updated = await client.updateProfile({ name, orgName, avatar, role });
     setUser(updated);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
@@ -315,8 +317,8 @@ function ProfileSection() {
           <Field label="邮箱地址（注册邮箱）">
             <input value={user?.email ?? ''} disabled className={`${inputCls} text-neutral-400`} />
           </Field>
-          <Field label="角色">
-            <input value={ROLE_LABEL[user?.role ?? ''] ?? user?.role ?? ''} disabled className={`${inputCls} text-neutral-400`} />
+          <Field label="角色 / 职务">
+            <input value={role} onChange={(e) => setRole(e.target.value)} placeholder="如：投资经理 / 合伙人 / 分析师" className={inputCls} />
           </Field>
           <Field label="所属机构">
             <input value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder="填写你的机构名称" className={inputCls} />
@@ -389,6 +391,7 @@ function PasswordModal({ onClose }: { onClose: () => void }) {
 function CreditsSection() {
   const [data, setData] = useState<CreditsData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [qrOpen, setQrOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -401,6 +404,7 @@ function CreditsSection() {
   const low = (data?.balance ?? 0) < 5;
 
   return (
+    <>
     <Card title="积分" desc="每产出一份分析报告消耗 5 积分；余额少于 5 时将无法继续操作">
       {loading ? (
         <div className="flex h-24 items-center justify-center text-neutral-400"><Loader2 className="animate-spin" /></div>
@@ -414,7 +418,13 @@ function CreditsSection() {
             </div>
             <div className="text-right">
               {low && <p className="mb-1 text-xs font-bold text-red-500">积分不足，请联系客服充值</p>}
-              <span className="ios26-chip rounded-[10px] px-3 py-1.5 text-xs font-bold text-neutral-500">联系客服充值</span>
+              <button
+                type="button"
+                onClick={() => setQrOpen(true)}
+                className="ios26-chip rounded-[10px] px-3 py-1.5 text-xs font-bold text-neutral-600 transition-colors hover:bg-black/5 hover:text-black"
+              >
+                联系客服充值
+              </button>
             </div>
           </div>
 
@@ -442,6 +452,26 @@ function CreditsSection() {
         </>
       )}
     </Card>
+
+    {qrOpen && (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+        onClick={() => setQrOpen(false)}
+      >
+        <div className="ios26-card relative w-full max-w-xs rounded-[24px] p-6" onClick={(e) => e.stopPropagation()}>
+          <button
+            onClick={() => setQrOpen(false)}
+            className="absolute right-3 top-3 rounded-full p-1 text-neutral-400 transition-colors hover:bg-black/5 hover:text-black"
+          >
+            <X size={18} />
+          </button>
+          <h3 className="text-center text-base font-black text-black">联系客服充值</h3>
+          <p className="mt-1 text-center text-xs text-neutral-400">扫码添加客服，为账号充值积分</p>
+          <img src="/contact-qr.jpg" alt="客服二维码" className="mx-auto mt-4 w-full max-w-[240px] rounded-[16px]" />
+        </div>
+      </div>
+    )}
+    </>
   );
 }
 

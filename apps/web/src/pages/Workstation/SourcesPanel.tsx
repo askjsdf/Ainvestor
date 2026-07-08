@@ -289,12 +289,12 @@ export function SourcesPanel({
     {preview && <SourcePreviewModal source={preview} onClose={() => setPreview(null)} />}
     <div className="ios26-sidebar flex h-full w-full flex-col rounded-[14px]">
       <div className="flex max-h-[38%] min-h-[180px] flex-shrink-0 flex-col border-b border-black/5">
-        <div className="flex items-center justify-between px-4 py-3">
+        <div className="flex items-center justify-between gap-2 px-3 py-3">
           {/* 资料 | 笔记 双 Tab */}
-          <div className="flex items-center gap-1">
+          <div className="flex min-w-0 items-center gap-0.5">
             <button
               onClick={onExitNotes}
-              className={`flex items-center gap-1.5 rounded-[10px] px-2 py-1 text-[15px] font-black transition-colors ${
+              className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] px-1.5 py-1 text-[15px] font-black transition-colors ${
                 notesActive ? 'text-neutral-400 hover:text-neutral-600' : 'text-[var(--ios26-text)]'
               }`}
             >
@@ -303,7 +303,7 @@ export function SourcesPanel({
             </button>
             <button
               onClick={onOpenNotes}
-              className={`relative flex items-center gap-1 rounded-[10px] px-2 py-1 text-[15px] font-black transition-colors ${
+              className={`relative flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] px-1.5 py-1 text-[15px] font-black transition-colors ${
                 notesActive ? 'text-[var(--ios26-text)]' : 'text-neutral-400 hover:text-neutral-600'
               }`}
             >
@@ -313,7 +313,7 @@ export function SourcesPanel({
               )}
             </button>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             {onCollapse && (
               <button
                 type="button"

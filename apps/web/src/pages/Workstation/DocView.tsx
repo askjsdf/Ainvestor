@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ArrowLeft, Loader2, Download, History, Link2, FileText, Sparkles, StickyNote } from 'lucide-react';
@@ -137,6 +137,12 @@ export function DocView({ report: initial, onBack }: Props) {
   const agent = AGENTS[report.agentId];
   const streaming = report.status === 'streaming';
 
+  // 切换产出物 / 版本 → 正文回到顶端（否则复用实例会保留上一篇的滚动位置）
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [report.id]);
+
   // 拉取该逻辑文档的所有版本，供切换
   useEffect(() => {
     setPicked(null);
@@ -232,7 +238,7 @@ export function DocView({ report: initial, onBack }: Props) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-6" onMouseUp={onTextMouseUp} onScroll={() => sel && setSel(null)}>
+      <div ref={scrollRef} className="flex-1 overflow-y-auto custom-scrollbar p-6" onMouseUp={onTextMouseUp} onScroll={() => sel && setSel(null)}>
         <div className="mx-auto max-w-2xl">
           {/* 结构化区：雷达 + 评分 + 结论 */}
           {(report.radar || report.scores || report.conclusion) && (

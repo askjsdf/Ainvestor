@@ -30,3 +30,5 @@ docs/AInvestor_Obsidian_Portable_*/
 
 # docs 下的本地样例/大文件/参考原型（导出预览产物、品牌模版、第三方 demo），仅本地留存不入库
 docs/_local/
+docs/*.jpg
+docs/*.JPG

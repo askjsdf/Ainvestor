@@ -9,7 +9,7 @@ import { eq } from 'drizzle-orm';
 import { db, schema, toReportDTO } from '../db';
 import { grantCredits } from '../billing';
 import { track } from '../analytics';
-import { getOverview, getAccounts, getAccountDetail, getTimeseries, getConversationMessages } from '../analytics/admin';
+import { getOverview, getAccounts, getAccountDetail, getTimeseries, getConversationMessages, listInvites, createInvites, deleteInvite } from '../analytics/admin';
 import { storage } from '../storage';
 import { exportDocuments } from '../export';
 
@@ -82,6 +82,39 @@ app.get('/download/report/:rid', async (c) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${name}-${r.title}.${ext}`)}`);
   return c.body(new Uint8Array(buffer));
+});
+
+// ── 邀请码管理 ──
+// 列表 + 汇总（?status=all|available|used|expired&q=）
+app.get('/invites', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  const status = (c.req.query('status') ?? 'all') as 'all' | 'available' | 'used' | 'expired';
+  return c.json(await listInvites(status, c.req.query('q') ?? ''));
+});
+
+// 新增：批量生成（count）或手动指定（codes）
+const createInviteSchema = z.object({
+  count: z.number().int().min(1).max(200).optional(),
+  codes: z.array(z.string()).optional(),
+  note: z.string().max(60).optional(),
+});
+app.post('/invites', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  const body = createInviteSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: 'invalid input', code: 'BAD_REQUEST' }, 400);
+  if (!body.data.count && !body.data.codes?.length) return c.json({ error: '请提供生成数量或指定邀请码', code: 'BAD_REQUEST' }, 400);
+  const r = await createInvites(body.data);
+  void track('admin.invites_created', { props: { created: r.created.length, requested: r.requested } });
+  return c.json(r, 201);
+});
+
+// 删除未使用的邀请码
+app.delete('/invites/:code', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  const res = await deleteInvite(c.req.param('code'));
+  if (res === 'notfound') return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  if (res === 'used') return c.json({ error: '该邀请码已被使用，不可删除', code: 'USED' }, 409);
+  return c.json({ ok: true });
 });
 
 // 时序（近 N 天）

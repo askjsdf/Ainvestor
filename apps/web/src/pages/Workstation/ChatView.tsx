@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { User as UserIcon, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { AGENTS, parseConversationId, type ChatMessage, type Report } from '@ainvestor/shared';
 import { useWorkstationStore, type AgentCard } from '@/store/workstationStore';
+import { useAppStore } from '@/store/appStore';
 import { AgentWorkCard } from './AgentWorkCard';
 import { ResearchInlineCard, DueDiligenceInlineCard } from './ResearchModal';
-import { agentAvatar } from '@/lib/avatar';
+import { agentAvatar, userAvatar } from '@/lib/avatar';
 import { Markdown } from '@/components/Markdown';
 
 interface MessageBubbleProps {
@@ -16,15 +17,18 @@ interface MessageBubbleProps {
 const stripEnglishRole = (value: string) => value.split('（')[0];
 
 export function MessageBubble({ msg, tag }: MessageBubbleProps) {
+  const user = useAppStore((s) => s.user);
   if (msg.authorType === 'user') {
     return (
       <div className="flex justify-end gap-2.5">
         <div className="max-w-[78%] rounded-[16px] rounded-tr-[5px] bg-black px-3.5 py-2.5 text-sm leading-relaxed text-white">
           {msg.content}
         </div>
-        <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-[10px] bg-neutral-200">
-          <UserIcon size={14} className="text-neutral-500" />
-        </div>
+        <img
+          src={userAvatar(user?.avatar)}
+          alt={user?.name ?? '我'}
+          className="mt-0.5 h-7 w-7 flex-shrink-0 rounded-[10px] object-cover ring-1 ring-black/5"
+        />
       </div>
     );
   }
@@ -44,10 +48,7 @@ export function MessageBubble({ msg, tag }: MessageBubbleProps) {
         <img
           src={agentAvatar(agent.avatarSeed)}
           className="mt-0.5 h-7 w-7 flex-shrink-0 rounded-full bg-white object-contain"
-          style={{
-            filter: 'grayscale(0.35) saturate(0.35) contrast(0.9)',
-            boxShadow: `0 0 0 1px ${agent.color}33`,
-          }}
+          style={{ boxShadow: `0 0 0 1px ${agent.color}33` }}
         />
       ) : (
         <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-[10px] bg-neutral-200 text-neutral-500 dark:bg-white/10 dark:text-neutral-300">

@@ -38,9 +38,11 @@ type StageStatus = 'done' | 'running' | 'ready' | 'idle' | 'locked';
 interface Props {
   onOpenReport: (report: Report) => void;
   onCollapse?: () => void;
+  /** 启动背景调查时切到「总览」页看进度 */
+  onOpenOverview?: () => void;
 }
 
-export function StudioPanel({ onOpenReport, onCollapse }: Props) {
+export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props) {
   const project = useWorkstationStore((s) => s.project);
   const run = useWorkstationStore((s) => s.run);
   const reports = useWorkstationStore((s) => s.reports);
@@ -60,6 +62,7 @@ export function StudioPanel({ onOpenReport, onCollapse }: Props) {
 
   // 深度研究阶段走「计划卡」流程；尽调走「5 Tab 计划卡」；其余（背景调查）直接跑
   const runStage = (id: string) => {
+    if (id === 'background_check') onOpenOverview?.(); // 背景调查 → 切到总览看进度
     if (isDueDiligenceStage(id)) void startDueDiligence();
     else if (isDeepResearchStage(id)) void startResearch(id);
     else void startWorkflow(id);

@@ -20,7 +20,7 @@ export async function initSchema(pg: PGlite): Promise<void> {
   await pg.exec(`
     CREATE TABLE IF NOT EXISTS organizations (
       id text PRIMARY KEY, name text NOT NULL, type text NOT NULL DEFAULT 'VC',
-      credits integer NOT NULL DEFAULT 500, investment_prefs text,
+      credits integer NOT NULL DEFAULT 300, investment_prefs text,
       sectors jsonb NOT NULL DEFAULT '[]',
       created_at timestamptz NOT NULL DEFAULT now()
     );
@@ -150,7 +150,7 @@ export async function initSchema(pg: PGlite): Promise<void> {
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS note_pending jsonb;
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS note_unseen boolean NOT NULL DEFAULT false;
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS note_updated_at timestamptz;
-    ALTER TABLE organizations ADD COLUMN IF NOT EXISTS credits integer NOT NULL DEFAULT 500;
+    ALTER TABLE organizations ADD COLUMN IF NOT EXISTS credits integer NOT NULL DEFAULT 300;
     ALTER TABLE organizations ADD COLUMN IF NOT EXISTS investment_prefs text;
     ALTER TABLE organizations ADD COLUMN IF NOT EXISTS sectors jsonb NOT NULL DEFAULT '[]';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at timestamptz;

@@ -103,7 +103,12 @@
 <div id="app" class="hidden">
   <header class="top">
     <div class="brand" style="cursor:pointer" onclick="location.hash='#/'">AInvestor <small>运营后台</small></div>
-    <div><button class="btn ghost sm" onclick="reload()">刷新</button> <button class="btn ghost sm" onclick="logout()">退出</button></div>
+    <div>
+      <button class="btn ghost sm" onclick="location.hash='#/'">仪表盘</button>
+      <button class="btn ghost sm" onclick="location.hash='#/invites'">邀请码</button>
+      <button class="btn ghost sm" onclick="reload()">刷新</button>
+      <button class="btn ghost sm" onclick="logout()">退出</button>
+    </div>
   </header>
   <main id="view"></main>
 </div>
@@ -116,10 +121,23 @@
   <div class="rowend"><button class="btn ghost sm" onclick="closeModal()">取消</button><button class="btn sm" onclick="doGrant()">确认</button></div>
 </div></div>
 
+<div id="invmodal" class="hidden" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(10,10,12,.28);z-index:40;backdrop-filter:blur(3px)"><div class="card pad" style="width:360px">
+  <h3 style="margin:0 0 4px">新增邀请码</h3>
+  <div class="muted" style="font-size:12px">批量生成随机码，或手动粘贴指定码（每行一个）</div>
+  <label>生成数量（批量）</label><input id="invCount" type="number" value="10" min="1" max="200" />
+  <label>或 手动指定（每行一个；填了则忽略上面数量）</label><textarea id="invCodes" rows="3" placeholder="AINV-XXXX-XXXX" style="resize:vertical"></textarea>
+  <label>备注（可选）</label><input id="invNote" placeholder="如：2月内测 / 某渠道" />
+  <div class="err" id="invErr" style="margin-top:8px"></div>
+  <div class="rowend"><button class="btn ghost sm" onclick="closeInvModal()">取消</button><button class="btn sm" onclick="doCreateInvites()">生成</button></div>
+</div></div>
+
 <script>
 const $=id=>document.getElementById(id);
 let TOKEN=localStorage.getItem('ainv_admin_token')||'';
 let chart=null, ACCT=null, ACCTTAB='项目', CURCONV=null;
+let INV={summary:{},invites:[]}, INVFILTER='all', INVSEARCH='';
+function toast(msg){let t=$('toast');if(!t){t=document.createElement('div');t.id='toast';t.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#050505;color:#fff;padding:9px 16px;border-radius:11px;font-weight:700;font-size:12px;z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.2);opacity:0;transition:opacity .2s';document.body.appendChild(t)}t.textContent=msg;t.style.opacity='1';clearTimeout(t._t);t._t=setTimeout(()=>t.style.opacity='0',1400)}
+async function copyText(t){try{await navigator.clipboard.writeText(t);toast('已复制')}catch(e){alert('复制失败，请手动复制：\n'+t)}}
 
 async function api(p,o={}){
   const res=await fetch('/api/admin'+p,{...o,headers:{'Content-Type':'application/json','X-Admin-Token':TOKEN,...(o.headers||{})}});
@@ -159,6 +177,7 @@ window.addEventListener('hashchange',()=>route());
 function route(force){
   const m=location.hash.match(/^#\/a\/(.+)$/);
   if(m) renderAccount(m[1]);
+  else if(location.hash==='#/invites') renderInvites();
   else renderDashboard(force);
 }
 
@@ -308,6 +327,64 @@ async function doGrant(){
   try{const r=await api('/grant-credits',{method:'POST',body:JSON.stringify({email:$('mEmail').textContent,amount:Number($('mAmount').value)})});
     closeModal(); if(ACCT&&location.hash.startsWith('#/a/'))renderAccount(ACCT.orgId); alert('充值成功，余额：'+r.balance);
   }catch(e){$('mErr').textContent=String(e.message||e)}
+}
+
+/* ---- 邀请码 ---- */
+async function renderInvites(){
+  ACCT=null;
+  $('view').innerHTML='<div class="muted" style="padding:40px 0">加载中…</div>';
+  try{
+    INV=await api('/invites?status='+INVFILTER+'&q='+encodeURIComponent(INVSEARCH));
+    const s=INV.summary;
+    const kpi='<div class="kpis">'
+      +'<div class="kpi"><div class="l">可用</div><div class="v g">'+s.available+'</div></div>'
+      +'<div class="kpi"><div class="l">已使用</div><div class="v">'+s.used+'</div></div>'
+      +'<div class="kpi"><div class="l">已过期</div><div class="v a">'+s.expired+'</div></div>'
+      +'<div class="kpi"><div class="l">总计</div><div class="v">'+s.total+'</div></div></div>';
+    const flabel={all:'全部',available:'可用',used:'已用',expired:'已过期'};
+    const tabs='<div class="tabs">'+['all','available','used','expired'].map(f=>'<div class="tab '+(INVFILTER===f?'on':'')+'" onclick="setInvFilter(\''+f+'\')">'+flabel[f]+'</div>').join('')+'</div>';
+    const toolbar='<div class="toolbar">'
+      +'<button class="btn sm" onclick="openInvModal()">+ 新增邀请码</button>'
+      +'<button class="btn ghost sm" onclick="copyAvailable()">复制全部可用</button>'
+      +'<input id="invSearch" placeholder="搜索码 / 备注 / 使用者…" value="'+esc(INVSEARCH)+'" oninput="INVSEARCH=this.value" onkeydown="if(event.key===\'Enter\')renderInvites()"/>'
+      +'<button class="btn ghost sm" onclick="renderInvites()">搜索</button></div>';
+    $('view').innerHTML='<h2 class="sec">邀请码管理</h2>'+kpi+tabs+'<div class="card pad">'+toolbar
+      +'<div style="overflow-x:auto"><table><thead><tr><th>邀请码</th><th>状态</th><th>备注</th><th>创建</th><th>使用者</th><th>使用时间</th><th></th></tr></thead><tbody id="invrows"></tbody></table></div></div>';
+    renderInviteRows();
+  }catch(e){$('view').innerHTML='<div class="err" style="padding:40px 0">加载失败：'+esc(e.message||e)+'</div>'}
+}
+function setInvFilter(f){INVFILTER=f;renderInvites()}
+function renderInviteRows(){
+  const tagFor=st=>st==='available'?'<span class="tag ok">可用</span>':st==='used'?'<span class="chip">已用</span>':'<span class="tag low">已过期</span>';
+  $('invrows').innerHTML=(INV.invites||[]).map(r=>{
+    const op='<button class="btn ghost tiny" onclick="copyText(\''+esc(r.code)+'\')">复制</button>'
+      +(r.status!=='used'?' <button class="btn ghost tiny" onclick="delInvite(\''+esc(r.code)+'\')">删除</button>':'');
+    return '<tr style="cursor:default"><td style="font-family:ui-monospace,SFMono-Regular,monospace;font-weight:700">'+esc(r.code)+'</td>'
+      +'<td>'+tagFor(r.status)+'</td><td class="muted">'+esc(r.note||'—')+'</td><td>'+fmt(r.createdAt)+'</td>'
+      +'<td>'+esc(r.usedByEmail||'—')+'</td><td>'+fmt(r.usedAt)+'</td><td>'+op+'</td></tr>';
+  }).join('')||'<tr><td colspan="7" class="muted">无邀请码</td></tr>';
+}
+function copyAvailable(){const codes=(INV.invites||[]).filter(r=>r.status==='available').map(r=>r.code);if(!codes.length){alert('当前列表没有可用邀请码（可切到「可用」筛选）');return}copyText(codes.join('\n'));toast('已复制 '+codes.length+' 个可用码')}
+function openInvModal(){$('invCount').value=10;$('invCodes').value='';$('invNote').value='';$('invErr').textContent='';$('invmodal').classList.remove('hidden')}
+function closeInvModal(){$('invmodal').classList.add('hidden')}
+async function doCreateInvites(){
+  $('invErr').textContent='';
+  const raw=$('invCodes').value.trim(), note=$('invNote').value.trim();
+  let body;
+  if(raw){body={codes:raw.split(/\s+/).map(s=>s.trim()).filter(Boolean),note}}
+  else{const n=Number($('invCount').value);if(!n||n<1){$('invErr').textContent='请填写生成数量或手动指定邀请码';return}body={count:n,note}}
+  try{
+    const r=await api('/invites',{method:'POST',body:JSON.stringify(body)});
+    closeInvModal();
+    toast('已新增 '+r.created.length+' 个'+(r.created.length<r.requested?'（'+(r.requested-r.created.length)+' 个重复已跳过）':''));
+    if(r.created.length)copyText(r.created.join('\n'));
+    renderInvites();
+  }catch(e){$('invErr').textContent=String(e.message||e)}
+}
+async function delInvite(code){
+  if(!confirm('确定删除邀请码 '+code+' ？'))return;
+  try{await api('/invites/'+encodeURIComponent(code),{method:'DELETE'});toast('已删除');renderInvites();}
+  catch(e){alert('删除失败：'+(e.message||e))}
 }
 
 /* ---- boot ---- */

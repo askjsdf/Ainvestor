@@ -35,5 +35,5 @@ function shutdown(code = 0) {
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
-run('server', root, ['--filter', '@ainvestor/server', 'run', 'start']);
+run('server', root, ['--filter', '@ainvestor/server', 'run', 'dev']); // dev = tsx watch，改后端自动重启
 run('web', root, ['--filter', '@ainvestor/web', 'run', 'dev']);
