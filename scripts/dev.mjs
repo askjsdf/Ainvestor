@@ -3,12 +3,12 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 const children = [];
 let shuttingDown = false;
 
 function run(name, cwd, args) {
-  const child = spawn(npm, args, {
+  const child = spawn(pnpm, args, {
     cwd,
     stdio: 'inherit',
     env: process.env,
@@ -35,5 +35,5 @@ function shutdown(code = 0) {
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
-run('server', root, ['--prefix', 'apps/server', 'run', 'start']);
-run('web', root, ['--prefix', 'apps/web', 'run', 'dev']);
+run('server', root, ['--filter', '@ainvestor/server', 'run', 'start']);
+run('web', root, ['--filter', '@ainvestor/web', 'run', 'dev']);

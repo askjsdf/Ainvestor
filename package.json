@@ -4,13 +4,14 @@
   "private": true,
   "type": "module",
   "description": "AInvestor 2.0 — VC 投资机构 AI 辅助项目分析系统",
+  "packageManager": "pnpm@10.26.2",
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "dev:server": "npm --prefix apps/server run start",
-    "dev:web": "npm --prefix apps/web run dev",
-    "build": "npm --prefix apps/web run build",
-    "preview": "npm --prefix apps/web run preview",
-    "typecheck": "npm --prefix packages/shared run typecheck && npm --prefix packages/db run typecheck && npm --prefix packages/agents run typecheck && npm --prefix apps/server run typecheck && npm --prefix apps/web run typecheck"
+    "dev:server": "pnpm --filter @ainvestor/server run start",
+    "dev:web": "pnpm --filter @ainvestor/web run dev",
+    "build": "pnpm --filter @ainvestor/web run build",
+    "preview": "pnpm --filter @ainvestor/web run preview",
+    "typecheck": "pnpm --filter @ainvestor/shared run typecheck && pnpm --filter @ainvestor/db run typecheck && pnpm --filter @ainvestor/agents run typecheck && pnpm --filter @ainvestor/server run typecheck && pnpm --filter @ainvestor/web run typecheck"
   },
   "engines": {
     "node": ">=20"

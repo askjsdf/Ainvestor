@@ -9,21 +9,11 @@ import type { SearchHit } from '@ainvestor/agents';
 import { config } from '../config';
 import { track } from '../analytics';
 import { currentProjectId } from '../analytics/costctx';
+import { sleep, createSerialQueue } from '../lib';
 
 const MIN_GAP_MS = 400; // 两次请求最小间隔
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-// 串行队列：保证同一时刻只有一个博查请求在途
-let queue: Promise<unknown> = Promise.resolve();
-function schedule<T>(fn: () => Promise<T>): Promise<T> {
-  const run = queue.then(async () => {
-    const r = await fn();
-    await sleep(MIN_GAP_MS);
-    return r;
-  });
-  queue = run.then(() => undefined, () => undefined); // 保持队列存活
-  return run;
-}
+// 串行队列：保证同一时刻只有一个博查请求在途（与微信队列相互独立）
+const schedule = createSerialQueue(MIN_GAP_MS);
 
 async function callBocha(query: string, count: number): Promise<SearchHit[]> {
   const key = config.search.apiKey;

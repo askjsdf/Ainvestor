@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { and, eq } from 'drizzle-orm';
-import { db, schema } from '../db';
+import { projectOwnedBy } from '../db';
 import { requireAuth } from '../auth';
 import { runWorkflow, handleTeamMessage, handlePrivateMessage, handleCustomMessage, intervene, retryOverviewModule, advanceProjectStage, gotoProjectStage, confirmResearch, replanResearch, confirmDueDiligenceRun, replanDueDiligence, redoDueDiligenceExpert, runFullPipeline, stopFullPipeline } from '../runtime/orchestrator';
 import type { AgentId, OverviewModuleKey } from '@ainvestor/shared';
@@ -24,14 +23,7 @@ app.use('*', async (c, next) => {
 });
 app.use('*', trackActions);
 
-async function owns(projectId: string, orgId: string) {
-  const [p] = await db
-    .select({ id: schema.projects.id })
-    .from(schema.projects)
-    .where(and(eq(schema.projects.id, projectId), eq(schema.projects.orgId, orgId)))
-    .limit(1);
-  return !!p;
-}
+const owns = async (projectId: string, orgId: string) => !!(await projectOwnedBy(projectId, orgId));
 
 // 点固定流程按钮（异步执行，立即 202）
 app.post('/projects/:id/workflows/:wid', async (c) => {

@@ -42,7 +42,6 @@ export interface CreateProjectInput {
   description?: string;
 }
 
-export type LlmMode = 'local' | 'cloud';
 
 export interface CreditLedgerItem {
   id: string;
@@ -89,24 +88,6 @@ export interface ResearchPlanInput {
   sources?: string[];
 }
 
-export interface ModelConfig {
-  provider: string;
-  model: string;
-  mode: LlmMode;
-  apiKey: string;
-  baseUrl: string;
-  baseURL?: string;
-}
-
-export interface UpdateModelInput {
-  provider: string;
-  model: string;
-  mode: LlmMode;
-  apiKey: string;
-  baseUrl: string;
-  baseURL?: string;
-}
-
 export interface AInvestorClient {
   // ---- 鉴权 ----
   login(input: LoginInput): Promise<User>;
@@ -120,8 +101,6 @@ export interface AInvestorClient {
   createProject(input: CreateProjectInput): Promise<Project>;
   renameProject(id: string, name: string): Promise<Project>;
   deleteProject(id: string): Promise<void>;
-  /** 取资料详情（含解析文本，用于预览） */
-  getSourceDetail(projectId: string, sourceId: string): Promise<{ id: string; name: string; kind: string; parseStatus?: string; text: string }>;
 
   // ---- 资料（左栏） ----
   listSources(projectId: string): Promise<Source[]>;
@@ -142,8 +121,6 @@ export interface AInvestorClient {
   listDeliverables(projectId: string): Promise<Deliverable[]>;
   /** 下载交付物（触发浏览器下载） */
   downloadDeliverable(projectId: string, deliverableId: string, filename: string): Promise<void>;
-  /** 导出单份报告为 Word（旧接口，保留兼容） */
-  exportReport(projectId: string, reportId: string, filename: string): Promise<void>;
   /** 统一导出：单篇文档 → word/pdf/ppt */
   exportDocument(projectId: string, docId: string, format: 'word' | 'pdf' | 'ppt'): Promise<void>;
   /** 统一导出：整套（背景调查 + 全部最新文档） → word/pdf/ppt */
@@ -222,8 +199,6 @@ export interface AInvestorClient {
   getSectors(): Promise<string[]>;
   /** 赛道记忆：覆盖保存（设置页管理） */
   updateSectors(sectors: string[]): Promise<string[]>;
-  getModelConfig(): Promise<ModelConfig>;
-  updateModelConfig(input: UpdateModelInput): Promise<void>;
 
   // ---- 全局知识库（静态展示） ----
   getKnowledgeBase(): Promise<KbData>;

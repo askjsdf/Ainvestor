@@ -25,8 +25,6 @@ import type {
   LoginInput,
   RegisterInput,
   CreateProjectInput,
-  ModelConfig,
-  UpdateModelInput,
   MessageRefs,
   ResearchPlanInput,
 } from '../client';
@@ -157,11 +155,6 @@ export class RealClient implements AInvestorClient {
   deleteProject(id: string) {
     return this.req<void>(`/api/projects/${id}`, { method: 'DELETE' });
   }
-  getSourceDetail(projectId: string, sourceId: string) {
-    return this.req<{ id: string; name: string; kind: string; parseStatus?: string; text: string }>(
-      `/api/projects/${projectId}/sources/${sourceId}`,
-    );
-  }
 
   listSources(projectId: string) {
     return this.req<Source[]>(`/api/projects/${projectId}/sources`);
@@ -220,19 +213,6 @@ export class RealClient implements AInvestorClient {
   }
   async downloadDeliverable(projectId: string, deliverableId: string, filename: string) {
     const res = await fetch(`${this.base}/api/projects/${projectId}/deliverables/${deliverableId}/download`, {
-      headers: { Authorization: `Bearer ${this.access}` },
-    });
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-  async exportReport(projectId: string, reportId: string, filename: string) {
-    const res = await fetch(`${this.base}/api/projects/${projectId}/reports/${reportId}/export`, {
       headers: { Authorization: `Bearer ${this.access}` },
     });
     if (!res.ok) return;
@@ -411,23 +391,6 @@ export class RealClient implements AInvestorClient {
   async updateSectors(sectors: string[]) {
     const r = await this.req<{ sectors: string[] }>('/api/settings/sectors', { method: 'PUT', body: JSON.stringify({ sectors }) });
     return r.sectors;
-  }
-
-  async getModelConfig(): Promise<ModelConfig> {
-    return this.req<ModelConfig>('/api/settings/model');
-  }
-
-  async updateModelConfig(input: UpdateModelInput): Promise<void> {
-    await this.req('/api/settings/model', {
-      method: 'PUT',
-      body: JSON.stringify({
-        mode: input.mode,
-        provider: input.provider,
-        model: input.model,
-        apiKey: input.apiKey || '',
-        baseUrl: input.baseUrl || input.baseURL || '',
-      }),
-    });
   }
 
   getKnowledgeBase() {

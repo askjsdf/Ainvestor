@@ -11,6 +11,7 @@ import type { SearchHit } from '@ainvestor/agents';
 import { config } from '../config';
 import { track } from '../analytics';
 import { currentProjectId } from '../analytics/costctx';
+import { sleep, createSerialQueue } from '../lib';
 
 /** 微信命中项：在通用 SearchHit 之外多带公众号名与发布时间（用于引用溯源） */
 export interface WechatHit extends SearchHit {
@@ -21,19 +22,8 @@ export interface WechatHit extends SearchHit {
 }
 
 const MIN_GAP_MS = 350; // QPS≤3 → 两次请求最小间隔（比博查 400 略小，够安全）
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 // 独立串行队列：同一时刻只有一个 wxrank 请求在途（与博查队列相互独立）
-let queue: Promise<unknown> = Promise.resolve();
-function schedule<T>(fn: () => Promise<T>): Promise<T> {
-  const run = queue.then(async () => {
-    const r = await fn();
-    await sleep(MIN_GAP_MS);
-    return r;
-  });
-  queue = run.then(() => undefined, () => undefined);
-  return run;
-}
+const schedule = createSerialQueue(MIN_GAP_MS);
 
 /** 剥离高亮标签与多余空白 */
 function stripTags(s: string): string {

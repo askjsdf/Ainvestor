@@ -2,6 +2,26 @@ import { nanoid } from 'nanoid';
 
 export const uid = (prefix = '') => `${prefix}${nanoid(12)}`;
 
+/** 睡眠 ms */
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * 串行节流队列工厂：返回的 schedule 保证同一时刻只有一个任务在途，相邻任务间至少间隔 minGapMs。
+ * 各调用方各自 create 一个独立队列（如博查、微信各一条，互不拖慢）。
+ */
+export function createSerialQueue(minGapMs: number) {
+  let queue: Promise<unknown> = Promise.resolve();
+  return function schedule<T>(fn: () => Promise<T>): Promise<T> {
+    const run = queue.then(async () => {
+      const r = await fn();
+      await sleep(minGapMs);
+      return r;
+    });
+    queue = run.then(() => undefined, () => undefined); // 保持队列存活
+    return run;
+  };
+}
+
 /** Date → 相对时间显示（前端 Project.updatedAt / Source.uploadedAt 是展示字符串） */
 export function relativeTime(d: Date | string): string {
   const date = typeof d === 'string' ? new Date(d) : d;

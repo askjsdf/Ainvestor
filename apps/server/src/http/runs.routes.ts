@@ -3,6 +3,7 @@ import { and, eq, asc } from 'drizzle-orm';
 import {
   db,
   schema,
+  projectOwnedBy,
   toRunDTO,
   toRunNodeDTO,
   toReportDTO,
@@ -35,14 +36,7 @@ const MIME: Record<string, string> = {
   pdf: 'application/pdf',
 };
 
-async function owns(projectId: string, orgId: string) {
-  const [p] = await db
-    .select({ id: schema.projects.id, activeRunId: schema.projects.activeRunId })
-    .from(schema.projects)
-    .where(and(eq(schema.projects.id, projectId), eq(schema.projects.orgId, orgId)))
-    .limit(1);
-  return p ?? null;
-}
+const owns = projectOwnedBy; // 命中返回项目行（含 activeRunId），否则 null
 
 app.get('/projects/:id/run', async (c) => {
   const { orgId } = c.get('auth');

@@ -28,8 +28,5 @@ apps/server/invite-codes.txt
 # 原始 Obsidian vault 导入源（10MB、含嵌套 .git）；服务用的精简快照在 apps/server/assets/kb
 docs/AInvestor_Obsidian_Portable_*/
 
-# docs 下的本地样例与大文件（导出预览产物、品牌模版、参考原型），仅本地留存不入库
-docs/*.pdf
-docs/*.docx
-docs/*.png
-docs/wxrank-observatory-main/
+# docs 下的本地样例/大文件/参考原型（导出预览产物、品牌模版、第三方 demo），仅本地留存不入库
+docs/_local/

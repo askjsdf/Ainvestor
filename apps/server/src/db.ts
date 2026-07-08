@@ -1,5 +1,5 @@
 import { createDb, initSchema, schema } from '@ainvestor/db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { existsSync, readFileSync } from 'node:fs';
 import type {
   Project,
@@ -18,6 +18,16 @@ import { uid, relativeTime } from './lib';
 
 const { pg, db } = createDb(config.dataDir);
 export { db, pg, schema };
+
+/** 路由层项目归属校验：命中返回项目行（含 activeRunId），否则 null。 */
+export async function projectOwnedBy(projectId: string, orgId: string) {
+  const [p] = await db
+    .select({ id: schema.projects.id, activeRunId: schema.projects.activeRunId })
+    .from(schema.projects)
+    .where(and(eq(schema.projects.id, projectId), eq(schema.projects.orgId, orgId)))
+    .limit(1);
+  return p ?? null;
+}
 
 export async function bootstrapDb(): Promise<void> {
   await initSchema(pg);
