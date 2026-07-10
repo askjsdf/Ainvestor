@@ -68,8 +68,10 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
     else void startWorkflow(id);
   };
   const projectId = useWorkstationStore((s) => s.projectId);
+  const redoStage = useWorkstationStore((s) => s.redoStage);
   const [expOpen, setExpOpen] = useState(false);
   const [tab, setTab] = useState<'flow' | 'outputs'>('flow');
+  const [stageAction, setStageAction] = useState<{ id: string; title: string } | null>(null); // 已完成步骤点击 → A/B 选择
 
   const currentStage = normalizeStageId(project?.currentStage);
   const curIdx = stageIndex(currentStage);
@@ -163,12 +165,23 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
     if (autoPipeline) return; // 自动全流程中不允许手动操作
     if (st === 'locked' || st === 'running') return;
     if (st === 'done') {
-      if (confirm(`回到「${stageTitle(id)}」阶段？其后的步骤将重新锁定（已产出的内容会保留）。`)) void gotoStage(id);
+      setStageAction({ id, title: stageTitle(id) }); // 已完成步骤 → 弹 A/B 选择
       return;
     }
     // 当前阶段：idle=开始；ready=重做（二次确认）
     if (st === 'idle') runStage(id);
     else if (st === 'ready' && confirm(`重做「${stageTitle(id)}」阶段？将基于最新资料重新生成。`)) runStage(id);
+  };
+  // A：回退到该步骤并重新分析（走计划卡，后续步骤重新锁定）
+  const doReanalyze = async (id: string) => {
+    setStageAction(null);
+    await gotoStage(id);
+    runStage(id);
+  };
+  // B：仅重新生成本步骤报告（就地续版本，不回退、不动下游）
+  const doRegenerate = (id: string) => {
+    setStageAction(null);
+    void redoStage(id);
   };
 
   const outputCount =
@@ -353,7 +366,7 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
           showFullPipeline && (
             <button
               onClick={() => {
-                if (confirm('一键全流程：从当前阶段起自动跑到备忘录（各阶段不再逐个弹计划卡）。确定？')) void startFullPipeline();
+                if (confirm('一键全流程：从当前阶段起自动跑到投资待办事项（各阶段不再逐个弹计划卡）。确定？')) void startFullPipeline();
               }}
               className="ios26-chip flex h-8 w-full items-center justify-center gap-1.5 rounded-[12px] text-[12px] font-bold"
             >
@@ -410,6 +423,40 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
           )}
         </div>
       </div>
+      )}
+
+      {/* 已完成步骤点击：A 回退重析 / B 仅重出报告 */}
+      {stageAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+          onClick={() => setStageAction(null)}
+        >
+          <div className="ios26-card w-full max-w-sm rounded-[22px] p-5" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-base font-black text-[var(--ios26-text)]">「{stageAction.title}」已完成</h3>
+            <p className="mt-1 text-xs text-[var(--ios26-muted)]">你想怎么处理这一步？</p>
+            <div className="mt-4 space-y-2.5">
+              <button
+                onClick={() => void doReanalyze(stageAction.id)}
+                className="w-full rounded-[14px] border border-black/10 p-3 text-left transition-colors hover:bg-black/[0.03] dark:border-white/12 dark:hover:bg-white/[0.04]"
+              >
+                <div className="text-sm font-bold text-[var(--ios26-text)]">回退到此步骤，重新分析</div>
+                <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--ios26-muted)]">游标回到这一步，其后步骤将重新锁定（已产出内容保留为历史版本）。适合从这里重来。</div>
+              </button>
+              <button
+                onClick={() => doRegenerate(stageAction.id)}
+                className="w-full rounded-[14px] border border-black/10 p-3 text-left transition-colors hover:bg-black/[0.03] dark:border-white/12 dark:hover:bg-white/[0.04]"
+              >
+                <div className="text-sm font-bold text-[var(--ios26-text)]">仅重新生成本步骤报告</div>
+                <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--ios26-muted)]">就地重跑、产出新版本（旧版本在报告页版本下拉保留），游标与后续步骤不变。<span className="text-[var(--ios26-text)]">后续步骤不会自动更新</span>，需要时请手动重做。</div>
+              </button>
+            </div>
+            <div className="mt-3 flex justify-end">
+              <button onClick={() => setStageAction(null)} className="ios26-chip rounded-[11px] px-3 py-1.5 text-xs font-bold text-neutral-500 hover:bg-black/5">
+                取消
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

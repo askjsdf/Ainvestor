@@ -115,6 +115,8 @@ interface WorkstationState {
   advanceStage: () => Promise<void>;
   /** 固定流程：回到某更早阶段（游标后退） */
   gotoStage: (target: string) => Promise<void>;
+  /** 固定流程：仅重新生成本阶段报告（就地续版本，不回退游标、不动下游） */
+  redoStage: (target: string) => Promise<void>;
   /** Deep research：开始某阶段（先出计划卡） */
   startResearch: (stageId: string) => Promise<void>;
   /** Deep research：本地更新计划卡内容（用户内联编辑） */
@@ -318,6 +320,11 @@ export const useWorkstationStore = create<WorkstationState>()(
       if (pid) await client.gotoStage(pid, target);
     },
 
+    redoStage: async (target) => {
+      const pid = get().projectId;
+      if (pid) await client.redoStage(pid, target);
+    },
+
     startResearch: async (stageId) => {
       const pid = get().projectId;
       if (!pid) return;
@@ -506,7 +513,9 @@ export const useWorkstationStore = create<WorkstationState>()(
       if (!pid) return;
       const s = await client.uploadSource(pid, file);
       set((st) => {
-        st.sources.push(s);
+        // WS 的 source.updated 可能已抢先插入（Word 等秒解析文件）→ 已存在则跳过，
+        // 避免重复插入留下一条永远「解析中」的孤儿。WS 版本更权威。
+        if (!st.sources.some((x) => x.id === s.id)) st.sources.push(s);
       });
     },
 
@@ -518,7 +527,9 @@ export const useWorkstationStore = create<WorkstationState>()(
       for (const file of files) {
         try {
           const s = await client.uploadSource(pid, file);
-          set((st) => { st.sources.push(s); });
+          set((st) => {
+            if (!st.sources.some((x) => x.id === s.id)) st.sources.push(s);
+          });
         } catch {
           failed.push(file.name);
         }

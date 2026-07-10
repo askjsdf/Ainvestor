@@ -79,7 +79,7 @@ export function stageGateReason(workflowId: string, currentStage: string): strin
   if (workflowId === currentStage) return null;
   if (AUX_WORKFLOWS.has(workflowId)) return null;
   if (workflowId === 'full_analysis') {
-    return '一键全流程请点右侧固定流程底部的「⚡ 一键全流程」按钮（从当前阶段起自动跑到备忘录）。';
+    return '一键全流程请点右侧固定流程底部的「⚡ 一键全流程」按钮（从当前阶段起自动跑到投资待办事项）。';
   }
   return `当前停留在「${stageTitle(currentStage)}」阶段，完成后点「进入下一步」逐步推进。`;
 }

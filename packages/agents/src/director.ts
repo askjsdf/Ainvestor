@@ -195,7 +195,7 @@ export function directorKeywordFallback(command: string): DirectorPlan {
   if (t.includes('财务') || t.includes('现金')) return { workflowId: 'due_diligence', narration: '好，安排五专家做完整尽调（含财务）。' };
   if (t.includes('技术') || t.includes('专利')) return { workflowId: 'due_diligence', narration: '好，小王会重点核验技术壁垒。' };
   if (t.includes('市场') || t.includes('竞品')) return { workflowId: 'due_diligence', narration: '好，小李会做市场与竞争调研。' };
-  if (t.includes('备忘') || t.includes('memo') || t.includes('报告')) return { workflowId: 'gen_memo', narration: '好，我来整合各报告生成备忘录。' };
+  if (t.includes('备忘') || t.includes('待办') || t.includes('memo') || t.includes('报告')) return { workflowId: 'gen_memo', narration: '好，我来整合各报告生成投资待办事项。' };
   if (t.includes('ppt') || t.includes('演示')) return { workflowId: 'gen_ppt', narration: '好，为你生成 IC 路演 PPT。' };
   if (t.includes('全流程') || t.includes('全部') || t.includes('一键')) return { workflowId: 'full_analysis', narration: '收到，启动全流程分析。' };
   return { workflowId: null, narration: '明白了，有什么具体的分析任务我可以帮你安排。' };

@@ -5,7 +5,7 @@
 import type { LanguageModelV1 } from 'ai';
 import { eq } from 'drizzle-orm';
 import { MODULE_KEYS, runAnchors, runModuleAgent } from '@ainvestor/agents';
-import type { OverviewModule, OverviewModuleKey, ProjectOverview } from '@ainvestor/shared';
+import type { OverviewModule, OverviewModuleKey, ProjectOverview, OverviewAnchors } from '@ainvestor/shared';
 import { db, schema } from '../db';
 import { eventHub } from '../events/hub';
 import { loadSourcesText, loadProjectRow } from './context';
@@ -24,20 +24,38 @@ const WECHAT_MODULES = new Set<OverviewModuleKey>(['team', 'market', 'competitio
 // 每个受益模块最多补几次微信搜索（控成本 + QPS）
 const WECHAT_PER_MODULE = Number(process.env.WXRANK_MAX_PER_MODULE ?? 2);
 
+// 微信搜一搜要「单个精确实体」（公司名/人名/品类），不要博查那种消歧组合长句。
+// 直接用锚点里已抽好的干净实体，按模块取最相关的几条。
+function wechatQueriesFor(key: OverviewModuleKey, a: OverviewAnchors): string[] {
+  const cat = (a.category || a.sector || '').trim();
+  const company = (a.companyName || '').trim();
+  const founders = (a.founders ?? []).map((f) => f.trim()).filter(Boolean);
+  const comps = (a.knownCompetitors ?? []).map((c) => c.trim()).filter(Boolean);
+  const uniq = (arr: string[]) => [...new Set(arr.filter(Boolean))];
+  switch (key) {
+    case 'team':        return uniq([...founders, company]); // 创始人名、公司名各搜一次（精确单实体）
+    case 'market':      return uniq([cat]);
+    case 'competition': return uniq([cat, ...comps]);
+    case 'traction':    return uniq([company, cat]);
+    case 'risk':        return uniq([cat, company]);
+    default:            return uniq([cat, company]);
+  }
+}
+
 /**
  * 为某模块选择搜索函数：
  * - 非受益模块 / 未配置微信 → 纯博查；
- * - 受益模块 → 前 WECHAT_PER_MODULE 条 query 并行「博查 + 微信」，其余仅博查（闭包内计数，每模块独立）。
+ * - 受益模块 → 博查照旧搜组合 query；微信改搜「锚点精确单实体」（与博查解耦），每模块最多 WECHAT_PER_MODULE 条。
  */
-function makeSearchFor(key: OverviewModuleKey): SearchFn {
+function makeSearchFor(key: OverviewModuleKey, anchors: OverviewAnchors): SearchFn {
   if (!config.wechat.apiKey || !WECHAT_MODULES.has(key)) return search;
-  let wxUsed = 0;
+  const wxQueries = wechatQueriesFor(key, anchors).slice(0, WECHAT_PER_MODULE);
+  let wxIdx = 0;
   return async (q: string) => {
-    const useWx = wxUsed < WECHAT_PER_MODULE; // 同步判断+自增（模块内 query 是顺序发起的）
-    if (useWx) wxUsed++;
+    const wxKw = wxIdx < wxQueries.length ? wxQueries[wxIdx++] : null; // 精确单实体，非博查的组合词
     const [bocha, wx] = await Promise.all([
       bochaSearch(q, 6),
-      useWx ? wechatSearch(q, 5, 4) : Promise.resolve([]),
+      wxKw ? wechatSearch(wxKw, 5, 4) : Promise.resolve([]),
     ]);
     return [...bocha, ...wx.map(wechatToSearchHit)];
   };
@@ -96,7 +114,7 @@ export async function runBackgroundCheck(projectId: string, model: LanguageModel
 
   await mapLimit(MODULE_KEYS, 4, async (key) => {
     const block = await runModuleAgent({
-      moduleKey: key, bpText, anchors, search: makeSearchFor(key), model, maxQueries: config.search.maxPerModule,
+      moduleKey: key, bpText, anchors, search: makeSearchFor(key, anchors), model, maxQueries: config.search.maxPerModule,
       onStep: (s) => emitProgress(projectId, key, s),
     }).catch((err): OverviewModule => ({ key, status: 'error', version: 1, updatedAt: now(), error: (err as Error).message, fields: {} }));
     modules[key] = block;            // 不同 key，无写冲突
@@ -135,7 +153,7 @@ export async function refreshOverviewModules(
 
   await mapLimit(keys, 4, async (key) => {
     const block = await runModuleAgent({
-      moduleKey: key, bpText, anchors, search: makeSearchFor(key), model, focus,
+      moduleKey: key, bpText, anchors, search: makeSearchFor(key, anchors), model, focus,
       maxQueries: config.search.maxPerModule, version: (prev.modules[key]?.version ?? 0) + 1,
       onStep: (s) => emitProgress(projectId, key, s),
     }).catch((err): OverviewModule => ({ key, status: 'error', version: (prev.modules[key]?.version ?? 0) + 1, updatedAt: now(), error: (err as Error).message, fields: {} }));

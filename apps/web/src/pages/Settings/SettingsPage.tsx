@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { User as UserIcon, Coins, Check, ServerCog, Camera, KeyRound, Loader2, Compass, Tags, X, Plus, ShieldCheck, Cpu, Sparkles, Lock, WifiOff } from 'lucide-react';
+import { User as UserIcon, Coins, Check, ServerCog, Camera, KeyRound, Loader2, Compass, Tags, X, Plus, Cpu, Sparkles, Lock, WifiOff } from 'lucide-react';
 import { useAppStore } from '@/store/appStore';
 import { userAvatar } from '@/lib/avatar';
 import { client } from '@/services';
@@ -7,7 +7,7 @@ import type { CreditsData } from '@/services/client';
 import { Markdown } from '@/components/Markdown';
 import { PRIVACY_POLICY_MD, PRIVACY_UPDATED } from '@/content/privacyPolicy';
 
-type Section = 'profile' | 'prefs' | 'sectors' | 'credits' | 'model' | 'privacy';
+type Section = 'profile' | 'prefs' | 'sectors' | 'credits' | 'model';
 
 const NAV: { id: Section; label: string; icon: typeof UserIcon }[] = [
   { id: 'profile', label: '个人资料', icon: UserIcon },
@@ -15,7 +15,6 @@ const NAV: { id: Section; label: string; icon: typeof UserIcon }[] = [
   { id: 'sectors', label: '赛道管理', icon: Tags },
   { id: 'credits', label: '积分', icon: Coins },
   { id: 'model', label: '模型设置', icon: ServerCog },
-  { id: 'privacy', label: '隐私协议', icon: ShieldCheck },
 ];
 
 const ROLE_LABEL: Record<string, string> = {
@@ -56,7 +55,6 @@ export function SettingsPage() {
         {section === 'sectors' && <SectorsSection />}
         {section === 'credits' && <CreditsSection />}
         {section === 'model' && <ModelSection />}
-        {section === 'privacy' && <PrivacySection />}
       </div>
     </div>
   );
@@ -81,12 +79,25 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-/** 隐私协议：只读展示，与注册页弹窗共用同一份文案 */
-function PrivacySection() {
+/** 隐私协议弹窗：个人资料页「《用户隐私协议》」链接触发，与注册页共用同一份文案 */
+function PrivacyModal({ onClose }: { onClose: () => void }) {
   return (
-    <Card title="隐私协议" desc={`最近更新：${PRIVACY_UPDATED}`}>
-      <Markdown content={PRIVACY_POLICY_MD} />
-    </Card>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div className="ios26-card relative flex max-h-[82vh] w-full max-w-2xl flex-col rounded-[24px]" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-black/5 px-6 py-4">
+          <div>
+            <h3 className="text-lg font-black text-black">用户隐私协议</h3>
+            <p className="mt-0.5 text-xs text-neutral-400">最近更新：{PRIVACY_UPDATED}</p>
+          </div>
+          <button onClick={onClose} className="rounded-full p-1 text-neutral-400 transition-colors hover:bg-black/5 hover:text-black">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="overflow-y-auto custom-scrollbar px-6 py-4">
+          <Markdown content={PRIVACY_POLICY_MD} />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -256,6 +267,7 @@ function ProfileSection() {
   const [role, setRole] = useState(user?.role ?? '');
   const [saved, setSaved] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -333,8 +345,18 @@ function ProfileSection() {
             <KeyRound size={15} /> 修改密码
           </button>
         </div>
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="text-xs font-semibold text-neutral-500 underline decoration-neutral-300 underline-offset-2 transition-colors hover:text-black"
+          >
+            《用户隐私协议》
+          </button>
+        </div>
       </Card>
       {pwOpen && <PasswordModal onClose={() => setPwOpen(false)} />}
+      {privacyOpen && <PrivacyModal onClose={() => setPrivacyOpen(false)} />}
     </>
   );
 }
@@ -467,7 +489,7 @@ function CreditsSection() {
           </button>
           <h3 className="text-center text-base font-black text-black">联系客服充值</h3>
           <p className="mt-1 text-center text-xs text-neutral-400">扫码添加客服，为账号充值积分</p>
-          <img src="/contact-qr.jpg" alt="客服二维码" className="mx-auto mt-4 w-full max-w-[240px] rounded-[16px]" />
+          <img src="/contact-qr.png" alt="客服二维码" className="mx-auto mt-4 w-full max-w-[240px] rounded-[16px]" />
         </div>
       </div>
     )}

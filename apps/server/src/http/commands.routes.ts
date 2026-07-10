@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { projectOwnedBy } from '../db';
 import { requireAuth } from '../auth';
-import { runWorkflow, handleTeamMessage, handlePrivateMessage, handleCustomMessage, intervene, retryOverviewModule, advanceProjectStage, gotoProjectStage, confirmResearch, replanResearch, confirmDueDiligenceRun, replanDueDiligence, redoDueDiligenceExpert, runFullPipeline, stopFullPipeline } from '../runtime/orchestrator';
+import { runWorkflow, handleTeamMessage, handlePrivateMessage, handleCustomMessage, intervene, retryOverviewModule, advanceProjectStage, gotoProjectStage, redoStage, confirmResearch, replanResearch, confirmDueDiligenceRun, replanDueDiligence, redoDueDiligenceExpert, runFullPipeline, stopFullPipeline } from '../runtime/orchestrator';
 import type { AgentId, OverviewModuleKey } from '@ainvestor/shared';
 import { hasCredits } from '../billing';
 import { createCustomConversation } from '../runtime/conversations';
@@ -152,6 +152,15 @@ app.post('/projects/:id/stage/:target', async (c) => {
   const pid = c.req.param('id');
   if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
   void gotoProjectStage(pid, c.req.param('target'));
+  return c.json({ accepted: true }, 202);
+});
+
+// 固定流程：仅重新生成本阶段报告（就地续版本，不回退游标、不动下游）
+app.post('/projects/:id/stage/:target/redo', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  void redoStage(pid, c.req.param('target'));
   return c.json({ accepted: true }, 202);
 });
 

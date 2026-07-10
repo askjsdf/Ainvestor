@@ -16,7 +16,7 @@ export { AnchorsSchema, ExtractSchema, SynthSchema } from './overview/schema';
 export { runAnchors, runModuleAgent, type SearchHit, type SearchFn, type ModuleAgentOpts } from './overview/engine';
 // 通用 deep research 引擎（计划卡 HITL + 有界工具循环）
 export { planResearch, executeResearch, writeReport, type WriteResult } from './research/engine';
-export { buildResearchGoal } from './research/roles';
+export { buildResearchGoal, NEXT_ACTION_MEMO_OBJECTIVE, NEXT_ACTION_MEMO_INSTRUCTION } from './research/roles';
 export {
   RefCollector,
   type RefSource,

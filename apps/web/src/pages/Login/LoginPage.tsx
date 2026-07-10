@@ -7,11 +7,10 @@ import { PRIVACY_POLICY_MD } from '@/content/privacyPolicy';
 
 function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M50 5L90 27.5V72.5L50 95L10 72.5V27.5L50 5Z" stroke="#D4AF37" strokeWidth="8" strokeLinejoin="round" fill="none" />
-      <path d="M50 15L82 33V67L50 85L18 67V33L50 15Z" stroke="currentColor" strokeWidth="6" strokeLinejoin="round" fill="none" />
-      <path d="M30 70L50 30L70 70" stroke="currentColor" strokeWidth="8" strokeLinecap="round" />
-    </svg>
+    <>
+      <img src="/logo-light.svg" alt="AInvestor" className={`${className} object-contain dark:hidden`} />
+      <img src="/logo-dark.svg" alt="" aria-hidden className={`${className} hidden object-contain dark:block`} />
+    </>
   );
 }
 

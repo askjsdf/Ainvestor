@@ -43,11 +43,8 @@ export function TopBar() {
     <header className="ios26-topbar relative z-50 mx-3 mt-3 flex h-[54px] flex-shrink-0 items-center justify-between rounded-[14px] px-4">
       {/* 左：Logo */}
       <button onClick={() => navigate('/projects')} className="flex items-center gap-2 text-slate-950">
-        <svg width="28" height="28" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M50 5L90 27.5V72.5L50 95L10 72.5V27.5L50 5Z" stroke="#D4AF37" strokeWidth="8" strokeLinejoin="round" fill="none"/>
-          <path d="M50 15L82 33V67L50 85L18 67V33L50 15Z" stroke="currentColor" strokeWidth="6" strokeLinejoin="round" fill="none"/>
-          <path d="M30 70L50 30L70 70" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
-        </svg>
+        <img src="/logo-light.svg" alt="AInvestor" className="h-7 w-7 object-contain dark:hidden" />
+        <img src="/logo-dark.svg" alt="" aria-hidden className="hidden h-7 w-7 object-contain dark:block" />
         <span className="text-lg font-black tracking-normal">AInvestor</span>
       </button>
 

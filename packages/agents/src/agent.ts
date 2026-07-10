@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AGENTS, type AgentId, type AgentEvent, type Report, type RadarPoint, type DeckContent } from '@ainvestor/shared';
 import { PROMPTS } from './prompts';
 import { REPORT_TITLES } from './schema';
+import { NEXT_ACTION_MEMO_INSTRUCTION } from './research/roles';
 
 export interface AgentChatCtx {
   agentId: AgentId;
@@ -419,34 +420,34 @@ function reportsDigest(reports: ProduceCtx['reports'], perLen = 1200): string {
     .join('\n\n');
 }
 
-/** AI 二次综合所有报告 → 一篇结构化投资备忘录（memo 文档） */
+/** AI 二次综合所有报告 → 一份《投资待办事项 · Next Action Memo》（memo 文档） */
 export async function synthesizeMemo(ctx: ProduceCtx, model: LanguageModelV1, maxTokens = 8000): Promise<Report> {
   const { agentId, projectId, runId, project, emit } = ctx;
-  const title = ctx.title?.trim() || '投资备忘录';
+  const title = ctx.title?.trim() || '投资待办事项';
   const reportId = uid();
   const skeleton: Report = { id: reportId, projectId, runId, agentId, kind: 'memo', title, markdown: '', lineageId: ctx.lineageId, status: 'streaming', createdAt: now(), updatedAt: now() };
-  await emit({ type: 'agent.status', projectId, agentId, status: 'writing', latestOutput: '综合撰写备忘录…', progress: 40, at: now() });
+  await emit({ type: 'agent.status', projectId, agentId, status: 'writing', latestOutput: '整理投资待办事项…', progress: 40, at: now() });
   await emit({ type: 'agent.output', projectId, agentId, report: skeleton, at: now() });
 
   const prompt = `# 标的项目
 - ${project.name}（${project.industry} · ${project.financingRound}）
 - ${project.description}
 ${ctx.factCard ? `\n# 项目档案卡（关键事实）\n${ctx.factCard}\n` : ''}${ctx.sourcesText ? `\n# 已上传资料（完整）\n${ctx.sourcesText}\n` : ''}
-# 团队各专家报告（请二次综合提炼，不要照抄堆砌）
+# 团队各专家报告（请综合提炼，转成可执行待办，不要照抄堆砌）
 ${reportsDigest(ctx.reports)}
 
 # 任务
-基于以上资料与各方结论，撰写一篇**结构化《${title}》**（严格 Markdown）。要求：交叉印证、提炼共识与分歧、给出**投资分析与建议**（可含偏积极/中性/审慎的倾向性参考，但须注明"仅供参考，最终由投资人决定"，不替投资人裁决投/不投），并给出可执行的下一步计划。包含小标题：项目概述 / 团队 / 市场与赛道 / 技术与产品 / 财务与估值 / 风险 / 投资分析与建议 / **下一步计划**（关键待验证项、建议动作、推进前提与优先级）。${ctx.focus ? `\n本次侧重：${ctx.focus}` : ''}`;
+${NEXT_ACTION_MEMO_INSTRUCTION}${ctx.focus ? `\n\n本次侧重：${ctx.focus}` : ''}`;
 
   try {
     const { text } = await generateText({ model, system: PROMPTS[agentId], prompt, maxTokens, temperature: 0.5 });
     const conclusion = text.split('\n').filter((l) => l.trim()).slice(-1)[0]?.replace(/[#*>-]/g, '').slice(0, 80);
     const final: Report = { ...skeleton, markdown: text.trim(), conclusion, status: 'ready', updatedAt: now() };
     await emit({ type: 'agent.output', projectId, agentId, report: final, at: now() });
-    await emit({ type: 'agent.status', projectId, agentId, status: 'done', latestOutput: '备忘录已生成', progress: 100, at: now() });
+    await emit({ type: 'agent.status', projectId, agentId, status: 'done', latestOutput: '投资待办事项已生成', progress: 100, at: now() });
     return final;
   } catch (err) {
-    const errReport: Report = { ...skeleton, markdown: `> ⚠️ 备忘录生成失败：${String(err).slice(0, 200)}`, status: 'error', updatedAt: now() };
+    const errReport: Report = { ...skeleton, markdown: `> ⚠️ 投资待办事项生成失败：${String(err).slice(0, 200)}`, status: 'error', updatedAt: now() };
     await emit({ type: 'agent.output', projectId, agentId, report: errReport, at: now() });
     await emit({ type: 'agent.status', projectId, agentId, status: 'error', latestOutput: '生成失败', progress: 0, at: now() });
     throw err;

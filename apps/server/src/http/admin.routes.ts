@@ -9,7 +9,7 @@ import { eq } from 'drizzle-orm';
 import { db, schema, toReportDTO } from '../db';
 import { grantCredits } from '../billing';
 import { track } from '../analytics';
-import { getOverview, getAccounts, getAccountDetail, getTimeseries, getConversationMessages, listInvites, createInvites, deleteInvite } from '../analytics/admin';
+import { getOverview, getAccounts, getAccountDetail, getTimeseries, getConversationMessages, listInvites, createInvites, deleteInvite, getLatestOverviewRefs } from '../analytics/admin';
 import { storage } from '../storage';
 import { exportDocuments } from '../export';
 
@@ -115,6 +115,12 @@ app.delete('/invites/:code', async (c) => {
   if (res === 'notfound') return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
   if (res === 'used') return c.json({ error: '该邀请码已被使用，不可删除', code: 'USED' }, 409);
   return c.json({ ok: true });
+});
+
+// 调试：最近项目背调采用的外部来源
+app.get('/overview-refs', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  return c.json(await getLatestOverviewRefs());
 });
 
 // 时序（近 N 天）

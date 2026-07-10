@@ -54,6 +54,7 @@ const ACTION_MAP: Record<string, string> = {
   'POST /projects/:id/pipeline/stop': 'pipeline.full_stopped',
   'POST /projects/:id/advance': 'stage.advanced',
   'POST /projects/:id/stage/:target': 'stage.goto',
+  'POST /projects/:id/stage/:target/redo': 'stage.redone',
   'POST /projects/:id/overview/modules/:key/retry': 'overview.module_retried',
   'POST /projects/:id/team/messages': 'chat.team_sent',
   'POST /projects/:id/private/:agentId/messages': 'chat.private_sent',

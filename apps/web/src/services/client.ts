@@ -139,6 +139,8 @@ export interface AInvestorClient {
   advanceStage(projectId: string): Promise<void>;
   /** 固定流程：回到某更早阶段（游标后退，后续阶段重新锁定） */
   gotoStage(projectId: string, target: string): Promise<void>;
+  /** 固定流程：仅重新生成本阶段报告（就地续版本，不回退游标、不动下游） */
+  redoStage(projectId: string, target: string): Promise<void>;
   /** Deep research：计划卡「开始研究」——按确认的计划执行（专家/上下文由服务端 pending 提供） */
   confirmResearch(projectId: string, plan: ResearchPlanInput): Promise<void>;
   /** Deep research：计划卡「重新规划」——带用户调整意见重出计划 */

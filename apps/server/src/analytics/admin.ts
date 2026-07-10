@@ -263,3 +263,19 @@ export async function deleteInvite(code: string): Promise<'ok' | 'used' | 'notfo
   await db.delete(schema.inviteCodes).where(eq(schema.inviteCodes.code, c));
   return 'ok';
 }
+
+// ─── 调试：取最近一个项目背景调查引用的外部来源（AI 检索后真正采用的结果）────────
+export async function getLatestOverviewRefs() {
+  const { projects: P } = schema;
+  const rows = await db.select({ name: P.name, overview: P.overview, updatedAt: P.updatedAt })
+    .from(P).orderBy(desc(P.updatedAt)).limit(30);
+  const hit = rows.find((r) => r.overview && Object.keys((r.overview as any).modules || {}).length);
+  if (!hit || !hit.overview) return null;
+  const ov = hit.overview as any;
+  const modules: { key: string; background: string; references: { n: number; title: string; url: string; site?: string }[] }[] = [];
+  for (const [key, m] of Object.entries(ov.modules || {})) {
+    const mm = m as any;
+    modules.push({ key, background: mm.background?.text || '', references: mm.references || [] });
+  }
+  return { project: hit.name, completeness: ov.completeness, modules };
+}

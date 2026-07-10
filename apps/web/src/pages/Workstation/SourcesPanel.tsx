@@ -273,7 +273,7 @@ export function SourcesPanel({
   const uploaded = sources.filter((s) => !s.generatedByAgentId);
   const generated = sources.filter((s) => s.generatedByAgentId);
   const chatThreads = useMemo(() => {
-    const defaults = ['investment_director', 'preliminary_screening', 'market_researcher', 'financial_analyst', 'legal_expert', 'investment_manager'];
+    const defaults = ['investment_director', 'preliminary_screening', 'tech_savvy_master', 'market_researcher', 'financial_analyst', 'legal_expert', 'investment_manager'];
     const activeAgents = AGENT_LIST.filter((agent) => agent.id !== 'meeting_manager').filter(
       (agent) => (privateChats[agent.id]?.length ?? 0) > 0 || defaults.includes(agent.id),
     );

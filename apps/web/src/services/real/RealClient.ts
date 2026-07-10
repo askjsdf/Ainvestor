@@ -267,6 +267,9 @@ export class RealClient implements AInvestorClient {
   async gotoStage(projectId: string, target: string) {
     await this.req(`/api/projects/${projectId}/stage/${target}`, { method: 'POST' });
   }
+  async redoStage(projectId: string, target: string) {
+    await this.req(`/api/projects/${projectId}/stage/${target}/redo`, { method: 'POST' });
+  }
   async confirmResearch(projectId: string, plan: ResearchPlanInput) {
     await this.req(`/api/projects/${projectId}/research/confirm`, { method: 'POST', body: JSON.stringify({ plan }) });
   }

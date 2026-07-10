@@ -9,6 +9,7 @@ import {
   WORKFLOW_DEF_MAP,
   teamConversationId,
   type AgentId,
+  type DocumentKind,
   type Intervention,
   type ChatMessage,
   type WorkflowDef,
@@ -38,6 +39,15 @@ import { runBackgroundCheck, refreshOverviewModules } from './overview';
 import { advanceStage, gotoStage, stageGateReason, setStageCursor, stageHasArtifact } from './pipeline';
 import { startResearchPlan, runResearchReport, runResearchReportAuto, getPendingResearch, startDueDiligencePlan, confirmDueDiligence, runDueDiligenceAuto } from './research';
 import type { ResearchPlan } from '@ainvestor/agents';
+import { NEXT_ACTION_MEMO_OBJECTIVE, NEXT_ACTION_MEMO_INSTRUCTION } from '@ainvestor/agents';
+
+/** gen_memo 阶段用「投资待办事项」模板覆盖 objective/writeInstruction；其余阶段只给 title。 */
+function stageOverrides(stageId: string, title?: string): { title?: string; objective?: string; writeInstruction?: string } {
+  if (stageId === 'gen_memo') {
+    return { title, objective: NEXT_ACTION_MEMO_OBJECTIVE, writeInstruction: NEXT_ACTION_MEMO_INSTRUCTION };
+  }
+  return { title };
+}
 
 // ─── 初始化 & 热切换 ───────────────────────────────────────────────────────────
 
@@ -149,7 +159,7 @@ export async function runWorkflow(projectId: string, workflowId: string): Promis
     const stage = PIPELINE_STAGE_MAP[workflowId];
     busy.add(projectId);
     try {
-      await startResearchPlan(projectId, _model, agentId, { overrides: { title: stage?.title }, kind: stage?.kind });
+      await startResearchPlan(projectId, _model, agentId, { overrides: stageOverrides(workflowId, stage?.title), kind: stage?.kind });
     } finally {
       busy.delete(projectId);
     }
@@ -281,6 +291,52 @@ export async function redoDueDiligenceExpert(projectId: string, agentId: AgentId
   }
 }
 
+/**
+ * 「仅重新生成本阶段报告」(option B)：就地重跑该阶段、续版本（复用 lineageId），
+ * 不回退游标、不影响下游报告，也不走计划卡（一键重出）。
+ */
+export async function redoStage(projectId: string, stageId: string): Promise<void> {
+  if (!_model || busy.has(projectId)) return;
+  const model = _model;
+  const stage = normalizeStageId(stageId);
+
+  const latestLineage = async (agentId: AgentId, kind: DocumentKind = 'report'): Promise<string | undefined> => {
+    const [prev] = await db
+      .select({ lineageId: schema.reports.lineageId })
+      .from(schema.reports)
+      .where(and(
+        eq(schema.reports.projectId, projectId),
+        eq(schema.reports.agentId, agentId),
+        eq(schema.reports.kind, kind),
+        eq(schema.reports.isLatest, true),
+        eq(schema.reports.status, 'ready'),
+      ))
+      .limit(1);
+    return prev?.lineageId ?? undefined;
+  };
+
+  busy.add(projectId);
+  try {
+    if (stage === 'background_check') {
+      await runBackgroundCheck(projectId, model); // 背调重跑：整体刷新总览（各模块自带版本）
+    } else if (isDueDiligenceStage(stage)) {
+      // 尽调合并阶段：5 位专家逐个就地重出、各自续版本
+      for (const sub of DUE_DILIGENCE_SUBSTEPS) {
+        const lineageId = await latestLineage(sub.agentId);
+        await runResearchReportAuto(projectId, model, sub.agentId, { overrides: { title: sub.title }, lineageId });
+      }
+    } else if (isDeepResearchStage(stage)) {
+      const def = PIPELINE_STAGE_MAP[stage];
+      const agentId = DEEP_RESEARCH_STAGE_AGENT[stage];
+      const kind = (def?.kind ?? 'report') as DocumentKind;
+      const lineageId = await latestLineage(agentId, kind);
+      await runResearchReportAuto(projectId, model, agentId, { overrides: stageOverrides(stage, def?.title), kind: def?.kind, lineageId });
+    }
+  } finally {
+    busy.delete(projectId);
+  }
+}
+
 // ─── 一键全流程（自动驾驶固定流程状态机）─────────────────────────────────────
 // 从当前游标起（跳过背景调查），逐阶段：前进游标 → auto 跑本阶段（无计划卡）→ 校验产物。
 // 已完成的阶段跳过；某阶段无产物则暂停等用户处理。计划卡/游标推进全部自动。
@@ -301,7 +357,7 @@ async function runStageAuto(projectId: string, stage: string): Promise<void> {
   }
   const def = PIPELINE_STAGE_MAP[stage];
   if (!def?.agentId) return;
-  await runResearchReportAuto(projectId, _model, def.agentId, { overrides: { title: def.title }, kind: def.kind });
+  await runResearchReportAuto(projectId, _model, def.agentId, { overrides: stageOverrides(stage, def.title), kind: def.kind });
 }
 
 export async function runFullPipeline(projectId: string): Promise<void> {

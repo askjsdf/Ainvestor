@@ -435,7 +435,7 @@ function renderPdf(docs: Document[], projectName: string): Promise<Buffer> {
     try {
       const PAGE_W = 612, PAGE_H = 792, M = 64;         // Letter，与模版一致
       const CW = PAGE_W - M * 2;                        // 内容宽
-      const doc = new PDFDocument({ size: 'LETTER', margins: { top: 116, bottom: 64, left: M, right: M }, autoFirstPage: false, bufferPages: true });
+      const doc = new PDFDocument({ size: 'LETTER', margins: { top: 102, bottom: 64, left: M, right: M }, autoFirstPage: false, bufferPages: true });
       const chunks: Buffer[] = [];
       doc.on('data', (c: Buffer) => chunks.push(c));
       doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -605,15 +605,21 @@ function renderPdf(docs: Document[], projectName: string): Promise<Buffer> {
       const range = doc.bufferedPageRange();
       const total = range.count;
       const coverCount = 1 + (isBundle ? 1 : 0); // 封面(+目录) 不编号、不加 chrome
-      const logoH = 66, logoTop = 26, ruleY = 88; // 页眉带：logo 3× 放大，金线紧贴其下
+      const logoH = 33;                          // logo 高度（封面另算）
+      const bandCenter = 48;                     // 页眉内容竖直中心线（logo/文字/面包屑共用）
+      const logoY = bandCenter - logoH / 2;
+      const ruleY = logoY + logoH + 10;          // 装饰线与 logo 间距缩小一半（原 ~21 → ~10）
       for (let i = 0; i < total; i++) {
         doc.switchToPage(range.start + i);
         if (i < coverCount) continue; // 封面/目录保持纯净
         const mb = doc.page.margins.bottom; doc.page.margins.bottom = 0; // 防止写 chrome 触发新页
-        // 页眉：logo + 右侧面包屑 + 金色装饰线
-        if (BRAND.logo) { try { doc.image(BRAND.logo, M, logoTop, { height: logoH }); } catch { /* */ } }
-        doc.font(FT).fontSize(9).fillColor(BRAND.faint)
-          .text('投资分析报告 · ' + projectName, M, logoTop + 24, { width: CW, align: 'right', lineBreak: false });
+        // 页眉左上：logo 标记 + AInvestor 文字（品牌组合，与右侧面包屑竖直居中对齐）
+        if (BRAND.logo) { try { doc.image(BRAND.logo, M, logoY, { height: logoH }); } catch { /* */ } }
+        doc.font(FT).fontSize(16).fillColor(BRAND.ink); // 文字缩小为原 2/3（24→16）
+        boldText(doc, FT, 'AInvestor', M + logoH + 7, bandCenter - doc.currentLineHeight() / 2, { lineBreak: false });
+        // 右侧面包屑（同一中心线）
+        doc.font(FT).fontSize(9).fillColor(BRAND.faint);
+        doc.text('投资分析报告 · ' + projectName, M, bandCenter - doc.currentLineHeight() / 2, { width: CW, align: 'right', lineBreak: false });
         doc.moveTo(M, ruleY).lineTo(PAGE_W - M, ruleY).lineWidth(1).strokeColor(BRAND.gold).stroke();
         // 页脚：细线 + 居中页码
         doc.moveTo(M, PAGE_H - 48).lineTo(PAGE_W - M, PAGE_H - 48).lineWidth(0.5).strokeColor(BRAND.line).stroke();

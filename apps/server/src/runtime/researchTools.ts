@@ -54,11 +54,16 @@ function webSearchTool(refs: RefCollector): ResearchTool {
 function wechatSearchTool(refs: RefCollector): ResearchTool {
   return {
     name: 'wechat_search',
-    description: '搜索微信公众号文章（搜一搜）：中文自媒体/一级市场视角——融资动态、创始人背景、行业热点、政策解读、竞品与舆情。用**短关键词**（品类/公司名/人名/话题，勿用长句）。返回带来源编号 [n]，可在结论中引用。',
-    parameters: z.object({ keyword: z.string().describe('短关键词：品类/公司名/创始人/话题，例如「具身智能 融资」；不要用长自然语言句') }),
+    description: '搜索微信公众号文章（搜一搜）：中文自媒体/一级市场视角——融资动态、创始人背景、行业热点、政策解读、竞品与舆情。'
+      + '【硬性要求】只搜**单个精确实体**：一个公司名 / 一个人名 / 一个品类词，最多再带一个限定词。**禁止拼接多个词**。'
+      + '反例：「孙傲然 创造进化 北京 科技 AI投研」；正例：「孙傲然」或「创造进化」或「AI投研 融资」。返回带来源编号 [n]，可在结论中引用。',
+    parameters: z.object({ keyword: z.string().describe('单个精确实体：公司名 / 人名 / 品类（最多 2 个词）。禁止拼接多词长句，如「人名 公司 城市 赛道」') }),
     execute: async (args) => {
-      const keyword = String(args.keyword ?? '').trim();
+      let keyword = String(args.keyword ?? '').trim();
       if (!keyword) return '（空关键词）';
+      // 兜底：AI 若仍拼了长句（>3 词），只保留前 2 个词，逼近「单精确实体」
+      const parts = keyword.split(/\s+/).filter(Boolean);
+      if (parts.length > 3) keyword = parts.slice(0, 2).join(' ');
       const hits = await wechatSearch(keyword, 6, 4); // 最热优先，行业/舆情内容量大
       if (!hits.length) return `（"${keyword}" 无微信结果）`;
       return hits

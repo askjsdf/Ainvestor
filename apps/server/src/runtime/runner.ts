@@ -515,7 +515,7 @@ export class WorkflowRunner {
         return [{
           id: `node_${def.id}_syn_${i}_${uid()}`,
           workflowId: def.id,
-          title: step.kind === 'memo' ? '生成投资备忘录' : '生成演示文稿',
+          title: step.kind === 'memo' ? '生成投资待办事项' : '生成演示文稿',
           status: 'pending' as const,
           agentIds: [step.agent],
           progress: 0,

@@ -196,11 +196,11 @@ export const WORKFLOW_DEFS: WorkflowDef[] = [
     ],
   },
 
-  // ⑥ 生成投资备忘录（AI 二次综合 → memo 文档，进产出物筐，可在 DocView 导出）
+  // ⑥ 生成投资待办事项 Next Action Memo（AI 二次综合 → memo 文档，进产出物筐，可在 DocView 导出）
   {
     id: 'gen_memo',
-    title: '生成投资备忘录',
-    desc: 'AI 综合各报告，生成结构化投资备忘录',
+    title: '生成投资待办事项',
+    desc: 'AI 综合各报告，生成可执行的《投资待办事项 · Next Action Memo》',
     category: 'document',
     icon: 'FileText',
     agentIds: ['investment_manager'],
@@ -240,7 +240,7 @@ export const WORKFLOW_DEFS: WorkflowDef[] = [
   {
     id: 'full_analysis',
     title: '一键全流程',
-    desc: '初筛 → 尽调 → 综合 → 质疑 → 投委会 → 备忘录，自动串行',
+    desc: '初筛 → 尽调 → 综合 → 质疑 → 投委会 → 待办事项，自动串行',
     category: 'analysis',
     icon: 'Sparkles',
     agentIds: [],
@@ -304,7 +304,7 @@ export const PIPELINE_STAGES: PipelineStageDef[] = [
   { id: 'investment_analysis', title: '综合投资分析', agentId: 'investment_analyst' },
   { id: 'devils_advocate', title: '反对派质疑', agentId: 'devils_advocate' },
   { id: 'ic_decision', title: '投委会研判', agentId: 'investment_manager', kind: 'report' },
-  { id: 'gen_memo', title: '投资备忘录', agentId: 'investment_manager', kind: 'memo' },
+  { id: 'gen_memo', title: '投资待办事项', agentId: 'investment_manager', kind: 'memo' },
 ];
 
 /** 尽调合并阶段 id */
