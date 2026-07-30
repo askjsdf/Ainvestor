@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node ../../scripts/run-server.mjs --watch",
     "start": "node ../../scripts/run-server.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "DATA_DIR='' node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@ainvestor/agents": "workspace:*",

@@ -52,6 +52,20 @@ export const config = {
     model: process.env.LLM_MODEL ?? 'mock',
     apiKey: process.env.LLM_API_KEY ?? '',
     baseURL: process.env.LLM_BASE_URL ?? '',
+    /** 每次 LLM 请求硬超时（毫秒），挡连接 stall（稳定性方案 L0.2）。 */
+    timeoutMs: Number(process.env.LLM_TIMEOUT_MS ?? 180_000),
+  },
+  /**
+   * 备用 LLM（稳定性方案 L2.1）：主模型调用失败（供应商 4xx/5xx、网络、非中止类超时）时自动切到它。
+   * 只有配了 apiKey/provider/model 才启用；针对 7/25「单一 DeepSeek 供应商变更即全站瘫」的根因。
+   * 建议配一个**不同供应商**（如通义/智谱/OpenAI 兼容），别和主用同源，才真正抗单点。
+   */
+  llmFallback: {
+    provider: process.env.LLM_FALLBACK_PROVIDER ?? '',
+    model: process.env.LLM_FALLBACK_MODEL ?? '',
+    apiKey: process.env.LLM_FALLBACK_API_KEY ?? '',
+    baseURL: process.env.LLM_FALLBACK_BASE_URL ?? '',
+    timeoutMs: Number(process.env.LLM_FALLBACK_TIMEOUT_MS ?? process.env.LLM_TIMEOUT_MS ?? 180_000),
   },
   /**
    * 上下文注入预算（字符数）。质量优先、吃满模型窗口；按需用 env 调高。

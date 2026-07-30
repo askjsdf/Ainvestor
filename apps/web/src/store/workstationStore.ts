@@ -143,6 +143,8 @@ interface WorkstationState {
   startFullPipeline: () => Promise<void>;
   /** 一键全流程：停止 */
   stopFullPipeline: () => Promise<void>;
+  /** 停止当前阶段的运行（中断在途分析，可随后重试） */
+  stopRun: () => Promise<void>;
   /** 团队群聊发言（可 @ 专家；无 @ 默认给总监；refs=引用的文件） */
   sendTeamMessage: (text: string, mentions?: AgentId[], refs?: MessageRefs) => Promise<void>;
   /** 私聊某专家 */
@@ -413,6 +415,11 @@ export const useWorkstationStore = create<WorkstationState>()(
       if (pid) await client.stopFullPipeline(pid);
     },
 
+    stopRun: async () => {
+      const pid = get().projectId;
+      if (pid) await client.stopRun(pid);
+    },
+
     sendTeamMessage: async (text, mentions, refs) => {
       const pid = get().projectId;
       if (pid) await client.sendTeamMessage(pid, text, mentions, refs);
@@ -595,6 +602,26 @@ export const useWorkstationStore = create<WorkstationState>()(
         set((s) => {
           s.autoPipeline = e.status === 'started' || e.status === 'stage';
         });
+        return;
+      }
+      // 运行终止（失败/超时/被停止）——稳定性方案 L0.1「终态必达」：
+      // 清掉一切"运行中"指示，重新放开重试/推进入口，把"永久假卡"降级为"这步结束了，可重试"。
+      if (e.type === 'run.failed') {
+        set((s) => {
+          if (s.run) s.run.status = e.reason === 'stopped' ? 'idle' : 'error';
+          // 执行/规划中的深研 → 收敛为 idle（'plan' 态是用户待确认的计划卡，保留）
+          if (s.research.phase === 'running' || s.research.phase === 'planning') {
+            s.research = { phase: 'idle', agentId: null, title: '', conversationId: null, plan: null, feed: [], thinking: [] };
+          }
+          if (s.dd.phase === 'running' || s.dd.phase === 'planning') {
+            s.dd = { phase: 'idle', title: '', plans: [], runningAgentId: null, thinking: [], feed: [] };
+          }
+          s.autoPipeline = false;
+          // 卡在"撰写中"的工作卡 → 标记 error，避免永久转圈
+          for (const c of s.agentCards) if (c.status === 'working') c.status = 'error';
+        });
+        // 背景调查等运行态藏在 overview.status 里 → 重拉项目元数据，让它从 running 翻出来
+        void get().refreshProjectMeta();
         return;
       }
       // Deep research：计划就绪 → 展示计划卡

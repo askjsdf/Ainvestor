@@ -8,10 +8,12 @@
 import type { SearchHit } from '@ainvestor/agents';
 import { config } from '../config';
 import { track } from '../analytics';
-import { currentProjectId } from '../analytics/costctx';
-import { sleep, createSerialQueue } from '../lib';
+import { currentProjectId, currentRunSignal } from '../analytics/costctx';
+import { sleep, createSerialQueue, anySignal } from '../lib';
 
 const MIN_GAP_MS = 400; // 两次请求最小间隔
+/** 单次搜索请求超时（毫秒），挡住连接 stall。可用 env 调整。 */
+const SEARCH_TIMEOUT_MS = Number(process.env.SEARCH_TIMEOUT_MS ?? 20_000);
 // 串行队列：保证同一时刻只有一个博查请求在途（与微信队列相互独立）
 const schedule = createSerialQueue(MIN_GAP_MS);
 
@@ -23,6 +25,8 @@ async function callBocha(query: string, count: number): Promise<SearchHit[]> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({ query, count, summary: true }),
+      // 超时 + 运行级中断（L0.2）：连接 stall 或用户「停止」→ 立即中断
+      signal: anySignal([currentRunSignal()], SEARCH_TIMEOUT_MS),
     });
     if (res.status === 429) {
       const wait = 800 * (attempt + 1);
@@ -31,7 +35,9 @@ async function callBocha(query: string, count: number): Promise<SearchHit[]> {
       continue;
     }
     if (!res.ok) {
-      console.warn(`[search] bocha ${res.status} for "${query}"`);
+      // 非限流失败（403 配额/欠费/权限、5xx 等）：不再静默——分类打点 + 显式告警（供运维看板/告警用）
+      console.error(`[search] ⚠️ bocha ${res.status} for "${query}" —— 疑似配额/权限问题，外部检索已降级为空，请检查博查账户`);
+      void track('ext.error', { projectId: currentProjectId(), props: { provider: 'bocha', status: res.status } });
       return [];
     }
     const json: any = await res.json();

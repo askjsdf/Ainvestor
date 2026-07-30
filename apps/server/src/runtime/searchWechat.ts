@@ -10,8 +10,8 @@
 import type { SearchHit } from '@ainvestor/agents';
 import { config } from '../config';
 import { track } from '../analytics';
-import { currentProjectId } from '../analytics/costctx';
-import { sleep, createSerialQueue } from '../lib';
+import { currentProjectId, currentRunSignal } from '../analytics/costctx';
+import { sleep, createSerialQueue, anySignal } from '../lib';
 
 /** 微信命中项：在通用 SearchHit 之外多带公众号名与发布时间（用于引用溯源） */
 export interface WechatHit extends SearchHit {
@@ -54,7 +54,8 @@ async function callWxrank(keyword: string, count: number, sortType: 0 | 2 | 4): 
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ key: config.wechat.apiKey, keyword, sort_type: sortType, page: 1 }),
-        signal: AbortSignal.timeout(config.wechat.timeout),
+        // 超时 + 运行级中断（L0.2）：合并 withRun 的 signal，用户「停止」/看门狗可即时中断
+        signal: anySignal([currentRunSignal()], config.wechat.timeout),
       });
       if (!res.ok) {
         console.warn(`[wechat] getso HTTP ${res.status} for "${keyword}"`);

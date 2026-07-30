@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, ScanSearch, Plus, Trash2, X, ArrowRight, RefreshCw, Layers, Check } from 'lucide-react';
+import { Loader2, ScanSearch, Plus, Trash2, X, ArrowRight, RefreshCw, Layers, Check, Square } from 'lucide-react';
 import { AGENTS, type AgentId } from '@ainvestor/shared';
 import { agentAvatar } from '@/lib/avatar';
 import { useWorkstationStore } from '@/store/workstationStore';
@@ -49,6 +49,7 @@ export function ResearchInlineCard() {
   const confirmResearch = useWorkstationStore((s) => s.confirmResearch);
   const replanResearch = useWorkstationStore((s) => s.replanResearch);
   const cancelResearch = useWorkstationStore((s) => s.cancelResearch);
+  const stopRun = useWorkstationStore((s) => s.stopRun);
 
   const [steps, setSteps] = useState<{ id: number; dimension?: string; question: string; why?: string }[]>([]);
   const [replanOpen, setReplanOpen] = useState(false);
@@ -95,7 +96,12 @@ export function ResearchInlineCard() {
               {planning ? `${agent ? agent.nickname : 'AI'} 正在制定研究计划…` : running ? '深度调研进行中…' : '研究计划 · 可编辑后点开始'}
             </p>
           </div>
-          {!running && (
+          {running ? (
+            <button onClick={() => void stopRun()} title="停止本次调研（中断后可重试，不必废弃项目）"
+              className="ios26-icon-button rounded-[9px] p-1 text-red-600 dark:text-red-400">
+              <Square size={14} />
+            </button>
+          ) : (
             <button onClick={cancelResearch} title="取消" className="ios26-icon-button rounded-[9px] p-1">
               <X size={14} />
             </button>
@@ -192,6 +198,7 @@ export function DueDiligenceInlineCard() {
   const confirmDueDiligence = useWorkstationStore((s) => s.confirmDueDiligence);
   const replanDueDiligence = useWorkstationStore((s) => s.replanDueDiligence);
   const cancelDueDiligence = useWorkstationStore((s) => s.cancelDueDiligence);
+  const stopRun = useWorkstationStore((s) => s.stopRun);
 
   const [active, setActive] = useState(0);
   const [replanOpen, setReplanOpen] = useState(false);
@@ -238,7 +245,12 @@ export function DueDiligenceInlineCard() {
               {planning ? '正在为 5 位专家制定研究计划…' : running ? (runningAgent ? `${runningAgent.nickname} 调研中…` : '深度调研进行中…') : '切 Tab 审阅/编辑，一次开跑 5 份'}
             </p>
           </div>
-          {!running && (
+          {running ? (
+            <button onClick={() => void stopRun()} title="停止尽调（中断后可重试，不必废弃项目）"
+              className="ios26-icon-button rounded-[9px] p-1 text-red-600 dark:text-red-400">
+              <Square size={14} />
+            </button>
+          ) : (
             <button onClick={cancelDueDiligence} title="取消" className="ios26-icon-button rounded-[9px] p-1">
               <X size={14} />
             </button>

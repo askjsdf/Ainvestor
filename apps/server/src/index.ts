@@ -110,6 +110,9 @@ async function main() {
     console.log(`[ainvestor-server] ready on http://localhost:${info.port}`);
   });
   attachWs(server as unknown as import('node:http').Server);
+  // 外部依赖余额/健康定期探测（运维看板数据源）
+  const { startOpsProbe } = await import('./runtime/opsProbe');
+  startOpsProbe();
 }
 
 void main();

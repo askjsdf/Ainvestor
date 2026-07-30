@@ -112,6 +112,14 @@ class EventHub {
       case 'run.completed':
         await db.update(schema.runs).set({ status: 'completed', updatedAt: new Date() }).where(eq(schema.runs.id, e.runId));
         break;
+      case 'run.failed':
+        // 终态落库（有 runId 才是 WorkflowRunner run；stopped=主动停止记 idle，其余记 error）
+        if (e.runId) {
+          await db.update(schema.runs)
+            .set({ status: e.reason === 'stopped' ? 'idle' : 'error', updatedAt: new Date() })
+            .where(eq(schema.runs.id, e.runId));
+        }
+        break;
       case 'agent.output': {
         const r = e.report;
         // 计费：报告落库变 ready 即扣 5（按 reportId 幂等，一份只扣一次；失败不会到这里）

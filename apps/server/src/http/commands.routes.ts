@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { projectOwnedBy } from '../db';
 import { requireAuth } from '../auth';
-import { runWorkflow, handleTeamMessage, handlePrivateMessage, handleCustomMessage, intervene, retryOverviewModule, advanceProjectStage, gotoProjectStage, redoStage, confirmResearch, replanResearch, confirmDueDiligenceRun, replanDueDiligence, redoDueDiligenceExpert, runFullPipeline, stopFullPipeline } from '../runtime/orchestrator';
+import { runWorkflow, handleTeamMessage, handlePrivateMessage, handleCustomMessage, intervene, retryOverviewModule, advanceProjectStage, gotoProjectStage, redoStage, confirmResearch, replanResearch, confirmDueDiligenceRun, replanDueDiligence, redoDueDiligenceExpert, runFullPipeline, stopFullPipeline, stopRun } from '../runtime/orchestrator';
 import type { AgentId, OverviewModuleKey } from '@ainvestor/shared';
 import { hasCredits } from '../billing';
 import { createCustomConversation } from '../runtime/conversations';
@@ -134,6 +134,15 @@ app.post('/projects/:id/pipeline/stop', async (c) => {
   const pid = c.req.param('id');
   if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
   stopFullPipeline(pid);
+  return c.json({ ok: true });
+});
+
+// 单阶段：停止当前运行（中断在途分析，发终态、释放锁 → 用户可重试，不必废弃项目）
+app.post('/projects/:id/run/stop', async (c) => {
+  const { orgId } = c.get('auth');
+  const pid = c.req.param('id');
+  if (!(await owns(pid, orgId))) return c.json({ error: 'not found', code: 'NOT_FOUND' }, 404);
+  stopRun(pid);
   return c.json({ ok: true });
 });
 

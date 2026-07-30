@@ -110,20 +110,37 @@ export async function runBackgroundCheck(projectId: string, model: LanguageModel
   };
   await persist('all');
 
-  anchors = await runAnchors(model, bpText, (s) => emitProgress(projectId, 'anchors', s));
+  let finalized = false;
+  try {
+    anchors = await runAnchors(model, bpText, (s) => emitProgress(projectId, 'anchors', s));
 
-  await mapLimit(MODULE_KEYS, 4, async (key) => {
-    const block = await runModuleAgent({
-      moduleKey: key, bpText, anchors, search: makeSearchFor(key, anchors), model, maxQueries: config.search.maxPerModule,
-      onStep: (s) => emitProgress(projectId, key, s),
-    }).catch((err): OverviewModule => ({ key, status: 'error', version: 1, updatedAt: now(), error: (err as Error).message, fields: {} }));
-    modules[key] = block;            // 不同 key，无写冲突
-    await persist(key);              // 每个模块完成即落库 + 通知前端渲染
-  });
+    await mapLimit(MODULE_KEYS, 4, async (key) => {
+      const block = await runModuleAgent({
+        moduleKey: key, bpText, anchors, search: makeSearchFor(key, anchors), model, maxQueries: config.search.maxPerModule,
+        onStep: (s) => emitProgress(projectId, key, s),
+      }).catch((err): OverviewModule => ({ key, status: 'error', version: 1, updatedAt: now(), error: (err as Error).message, fields: {} }));
+      modules[key] = block;            // 不同 key，无写冲突
+      await persist(key);              // 每个模块完成即落库 + 通知前端渲染
+    });
 
-  await persist('all', true);
-  await refreshProject(projectId);   // 背景调查完成 → 刷新卡片派生数据（含已分析%）
-  void draftNotesFromOverview(projectId); // 背调后起草「项目笔记」初稿（缺失/冲突）
+    await persist('all', true);
+    finalized = true;
+    await refreshProject(projectId);   // 背景调查完成 → 刷新卡片派生数据（含已分析%）
+    void draftNotesFromOverview(projectId); // 背调后起草「项目笔记」初稿（缺失/冲突）
+  } finally {
+    // 终态兜底（稳定性方案 L0.3 #1）：任何异常/中止都不把总览永久钉在 running——
+    // 仍在 running 的模块翻成 error，整体收敛为 partial，重跑/进入下一步的出口才不会被锁死。
+    // （不吞异常：原始错误继续抛出，交由 withRun 发 run.failed 终态事件。）
+    if (!finalized) {
+      for (const k of MODULE_KEYS) {
+        const m = modules[k];
+        if (!m || m.status === 'running') {
+          modules[k] = { key: k, status: 'error', version: m?.version ?? 1, updatedAt: now(), error: '背景调查未完成（已中止）', fields: m?.fields ?? {} };
+        }
+      }
+      await persist('all', true).catch(() => {});
+    }
+  }
 }
 
 /** 按需更新指定模块（投资总监复用 / 单模块重试） */

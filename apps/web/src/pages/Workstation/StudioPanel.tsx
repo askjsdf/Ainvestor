@@ -55,6 +55,7 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
   const gotoStage = useWorkstationStore((s) => s.gotoStage);
   const startFullPipeline = useWorkstationStore((s) => s.startFullPipeline);
   const stopFullPipeline = useWorkstationStore((s) => s.stopFullPipeline);
+  const stopRun = useWorkstationStore((s) => s.stopRun);
   const runtimes = useWorkstationStore((s) => s.agentRuntimes);
   const dd = useWorkstationStore((s) => s.dd);
   const autoPipeline = useWorkstationStore((s) => s.autoPipeline);
@@ -354,13 +355,21 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
           <primary.icon size={14} className={primary.spin ? 'animate-spin' : ''} />
           <span className="truncate">{primary.label}</span>
         </button>
-        {/* 第二行：一键全流程 / 自动运行时停止 */}
+        {/* 第二行：运行中→停止 / 一键全流程 */}
         {autoPipeline ? (
           <button
             onClick={() => void stopFullPipeline()}
             className="ios26-chip flex h-8 w-full items-center justify-center gap-1.5 rounded-[12px] text-[12px] font-bold text-red-600 dark:text-red-400"
           >
             <Square size={12} /> 停止全流程（当前阶段跑完后停下）
+          </button>
+        ) : busy ? (
+          <button
+            onClick={() => void stopRun()}
+            title="中断当前分析并释放，可随后重试——不必废弃项目"
+            className="ios26-chip flex h-8 w-full items-center justify-center gap-1.5 rounded-[12px] text-[12px] font-bold text-red-600 dark:text-red-400"
+          >
+            <Square size={12} /> 停止本阶段（卡住时点这里，可重试）
           </button>
         ) : (
           showFullPipeline && (

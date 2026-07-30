@@ -3,8 +3,10 @@
  * 核心指标尽量从业务表派生；行为/摩擦事件读 analytics_events。
  */
 import { and, asc, count, desc, eq, gte, inArray, sql } from 'drizzle-orm';
-import { AGENTS, parseConversationId, type AgentId } from '@ainvestor/shared';
+import { AGENTS, parseConversationId, stageTitle, type AgentId } from '@ainvestor/shared';
 import { db, schema } from '../db';
+import { getBalances } from '../runtime/opsProbe';
+import { busySnapshot } from '../runtime/runLifecycle';
 
 const DAY = 24 * 60 * 60 * 1000;
 const num = (v: unknown) => Number(v ?? 0);
@@ -57,6 +59,149 @@ export async function getOverview() {
     creditsSpent: num(creditsRow?.spent), creditsGranted: num(creditsRow?.granted),
     gateBlocks7d,
     totalTokens: num(tokRow?.t), wechatCalls,
+  };
+}
+
+// ─── 账号运行时间线（运维可观测 v2）─────────────────────────────────────────
+// 复用已有事件溯源：event_log(按项目) + analytics_events(ext.error/llm.fallback) 合并成
+// 一条可读、可按级别过滤的诊断时间线。运营据此下钻到"某账号某项目某次运行哪步出问题"，
+// 不必再 SSH grep / 重启挂日志。（不新建日志表——大部分诊断已在 event_log 里。）
+
+type TLLevel = 'info' | 'warn' | 'error';
+type TLSource = 'run' | 'stage' | 'overview' | 'research' | 'search' | 'llm' | 'chat' | 'system';
+export interface TimelineEntry {
+  at: string;
+  level: TLLevel;
+  source: TLSource;
+  title: string;
+  detail?: string;
+  runId?: string;
+}
+const LEVEL_RANK: Record<TLLevel, number> = { info: 0, warn: 1, error: 2 };
+const hasDegrade = (t: string) => /降级|失败|未能|错误/.test(t);
+
+/** event_log 一条 → 时间线条目（返回 null = 该事件对运维定位无价值，跳过以降噪） */
+function mapLogEvent(row: { type: string; payload: any; createdAt: Date | null }): TimelineEntry | null {
+  const p = row.payload ?? {};
+  const at = (typeof p.at === 'string' ? p.at : row.createdAt?.toISOString()) ?? new Date().toISOString();
+  switch (row.type) {
+    case 'run.started': return { at, level: 'info', source: 'run', title: '运行开始', runId: p.runId };
+    case 'run.completed': return { at, level: 'info', source: 'run', title: '运行完成', runId: p.runId };
+    case 'run.failed': {
+      const reason = p.reason;
+      const label = reason === 'timeout' ? '超时' : reason === 'stopped' ? '用户停止' : '失败';
+      return { at, level: reason === 'stopped' ? 'info' : 'error', source: 'run', title: `运行终止 · ${label}${p.kind ? ' · ' + stageTitle(p.kind) : ''}`, detail: p.message, runId: p.runId };
+    }
+    case 'agent.output': {
+      const r = p.report ?? {};
+      if (r.status === 'error') return { at, level: 'error', source: 'research', title: `报告失败 · ${r.title ?? ''}`, detail: String(r.markdown || r.conclusion || '').slice(0, 500), runId: r.runId };
+      if (r.status === 'ready') return { at, level: 'info', source: 'research', title: `报告完成 · ${r.title ?? ''}${r.totalScore != null ? ` (评分 ${r.totalScore})` : ''}`, runId: r.runId };
+      return null; // streaming/skeleton 骨架事件降噪
+    }
+    case 'overview.progress': {
+      const s = p.step ?? {};
+      const txt = String(s.text ?? '');
+      const level: TLLevel = s.kind === 'error' ? 'error' : (s.kind === 'conflict' || hasDegrade(txt)) ? 'warn' : 'info';
+      return { at, level, source: 'overview', title: `[${p.moduleKey ?? ''}] ${txt}` };
+    }
+    case 'research.progress': {
+      const s = p.step ?? {};
+      return { at, level: s.kind === 'error' ? 'error' : 'info', source: 'research', title: `[${p.agentId ?? ''}] ${String(s.text ?? '')}` };
+    }
+    case 'overview.updated': return { at, level: 'info', source: 'overview', title: `总览更新 · ${p.status ?? ''}` };
+    case 'stage.changed': return { at, level: 'info', source: 'stage', title: `进入阶段 · ${stageTitle(p.currentStage) || p.currentStage || ''}` };
+    case 'pipeline.auto': return { at, level: 'info', source: 'run', title: `一键全流程 · ${p.status ?? ''}${p.stage ? ' · ' + (stageTitle(p.stage) || p.stage) : ''}` };
+    case 'blocker.raised': return { at, level: 'warn', source: 'system', title: `阻塞 · ${p.blocker?.description ?? ''}` };
+    case 'chat.message': {
+      const m = p.message ?? {};
+      if (m.authorType !== 'system') return null; // 只留系统消息(承载失败/超时/停止提示)，用户/专家对话降噪
+      return { at, level: /失败|超时|停止|不足|请稍候|异常/.test(String(m.content ?? '')) ? 'warn' : 'info', source: 'system', title: String(m.content ?? '') };
+    }
+    default: return null; // node.*/agent.status/agent.token/deliverable 等对定位价值低，跳过
+  }
+}
+
+/** analytics_events 一条(仅取 event_log 里没有的诊断) → 时间线条目 */
+function mapAnalyticsEvent(e: { event: string; ts: Date | null; props: any }): TimelineEntry | null {
+  const at = e.ts?.toISOString() ?? new Date().toISOString();
+  const props = e.props ?? {};
+  if (e.event === 'ext.error') {
+    return { at, level: String(props.status) === '403' ? 'error' : 'warn', source: props.provider === 'deepseek' ? 'llm' : 'search',
+      title: `外部调用异常 · ${props.provider ?? ''}${props.status ? ' HTTP ' + props.status : ''}${props.op ? ' · ' + props.op : ''}`, detail: props.note ? String(props.note) : undefined };
+  }
+  if (e.event === 'llm.fallback') return { at, level: 'warn', source: 'llm', title: '主模型失败，已切备用模型', detail: props.reason ? String(props.reason) : undefined };
+  return null;
+}
+
+/** 某项目的运行时间线（倒序，按级别过滤）。默认最近 300 条合并事件。 */
+export async function getProjectTimeline(projectId: string, opts?: { level?: string; limit?: number }): Promise<{ entries: TimelineEntry[]; truncated: boolean }> {
+  const limit = Math.min(500, Math.max(20, opts?.limit ?? 300));
+  const { eventLog: EL, analyticsEvents: E } = schema;
+  const [logs, ana] = await Promise.all([
+    db.select({ type: EL.type, payload: EL.payload, createdAt: EL.createdAt })
+      .from(EL).where(eq(EL.projectId, projectId)).orderBy(desc(EL.seq)).limit(limit + 100),
+    db.select({ event: E.event, ts: E.ts, props: E.props })
+      .from(E).where(and(eq(E.projectId, projectId), inArray(E.event, ['ext.error', 'llm.fallback']))).orderBy(desc(E.ts)).limit(200),
+  ]);
+  const entries: TimelineEntry[] = [];
+  for (const r of logs) { const m = mapLogEvent(r as { type: string; payload: any; createdAt: Date | null }); if (m) entries.push(m); }
+  for (const e of ana) { const m = mapAnalyticsEvent(e as { event: string; ts: Date | null; props: any }); if (m) entries.push(m); }
+  entries.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)); // 时间倒序
+  const minRank = LEVEL_RANK[(opts?.level as TLLevel)] ?? 0;
+  const filtered = minRank > 0 ? entries.filter((e) => LEVEL_RANK[e.level] >= minRank) : entries;
+  return { entries: filtered.slice(0, limit), truncated: filtered.length > limit };
+}
+
+/** 运维健康看板（稳定性方案 L1.1）：运行成功率 + 外部依赖健康 + 余额 + 当前在跑。 */
+export async function getOpsHealth() {
+  const now = Date.now();
+  const cut24 = new Date(now - DAY);
+  const cut7 = new Date(now - 7 * DAY);
+  const E = schema.analyticsEvents;
+  const provOf = sql<string>`${E.props}->>'provider'`;
+
+  // 运行结局（24h）：run.finished 事件按 outcome 分组
+  const runRows = await db
+    .select({ k: sql<string>`${E.props}->>'outcome'`, n: count() })
+    .from(E)
+    .where(and(eq(E.event, 'run.finished'), gte(E.ts, cut24)))
+    .groupBy(sql`${E.props}->>'outcome'`);
+  const runs = { done: 0, failed: 0, timeout: 0, stopped: 0 } as Record<string, number>;
+  for (const r of runRows) if (r.k && r.k in runs) runs[r.k] = num(r.n);
+  const runsTotal = runs.done + runs.failed + runs.timeout + runs.stopped;
+  const runFailRate = runsTotal ? Math.round(((runs.failed + runs.timeout) / runsTotal) * 100) : 0;
+
+  const [reportsFailed24h, reportsFailed7d, bochaCalls24h, wechatCalls24h, llmCalls24h] = await Promise.all([
+    scalar(db.select({ n: count() }).from(E).where(and(eq(E.event, 'report.failed'), gte(E.ts, cut24)))),
+    scalar(db.select({ n: count() }).from(E).where(and(eq(E.event, 'report.failed'), gte(E.ts, cut7)))),
+    scalar(db.select({ n: count() }).from(E).where(and(eq(E.event, 'search.called'), sql`${E.props}->>'provider' = 'bocha'`, gte(E.ts, cut24)))),
+    scalar(db.select({ n: count() }).from(E).where(and(eq(E.event, 'search.called'), sql`${E.props}->>'provider' = 'wechat'`, gte(E.ts, cut24)))),
+    scalar(db.select({ n: count() }).from(E).where(and(eq(E.event, 'llm.usage'), gte(E.ts, cut24)))),
+  ]);
+
+  // 外部错误（24h）按 provider 分组
+  const errRows = await db
+    .select({ p: provOf, n: count() })
+    .from(E)
+    .where(and(eq(E.event, 'ext.error'), gte(E.ts, cut24)))
+    .groupBy(provOf);
+  const errBy: Record<string, number> = {};
+  for (const r of errRows) if (r.p) errBy[r.p] = num(r.n);
+
+  const external = [
+    { provider: 'deepseek', label: 'DeepSeek (LLM)', calls24h: llmCalls24h, errors24h: errBy['deepseek'] || 0 },
+    { provider: 'bocha', label: '博查搜索', calls24h: bochaCalls24h, errors24h: errBy['bocha'] || 0 },
+    { provider: 'wechat', label: '微信搜索', calls24h: wechatCalls24h, errors24h: errBy['wechat'] || 0 },
+  ];
+
+  return {
+    runs: { window: '24h', total: runsTotal, ...runs, failRate: runFailRate },
+    reportsFailed24h,
+    reportsFailed7d,
+    external,
+    balances: getBalances(),
+    busy: busySnapshot(),
+    generatedAt: new Date().toISOString(),
   };
 }
 

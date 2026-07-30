@@ -6,6 +6,31 @@ export const uid = (prefix = '') => `${prefix}${nanoid(12)}`;
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
+ * 合并多个 AbortSignal → 任一 abort 则结果 abort（跨 Node 版本安全，不依赖 AbortSignal.any）。
+ * 外加一个可选超时 ms。用于把「运行级中断」与「单次请求超时」叠加到一个 fetch 的 signal 上。
+ */
+export function anySignal(signals: (AbortSignal | undefined | null)[], timeoutMs?: number): AbortSignal {
+  const ctrl = new AbortController();
+  const cleanup: (() => void)[] = [];
+  const onAbort = (reason?: unknown) => {
+    if (!ctrl.signal.aborted) ctrl.abort(reason);
+    cleanup.forEach((fn) => fn());
+  };
+  for (const s of signals) {
+    if (!s) continue;
+    if (s.aborted) { onAbort((s as AbortSignal).reason); break; }
+    const h = () => onAbort((s as AbortSignal).reason);
+    s.addEventListener('abort', h, { once: true });
+    cleanup.push(() => s.removeEventListener('abort', h));
+  }
+  if (timeoutMs && !ctrl.signal.aborted) {
+    const t = setTimeout(() => onAbort(new DOMException('timeout', 'TimeoutError')), timeoutMs);
+    cleanup.push(() => clearTimeout(t));
+  }
+  return ctrl.signal;
+}
+
+/**
  * 串行节流队列工厂：返回的 schedule 保证同一时刻只有一个任务在途，相邻任务间至少间隔 minGapMs。
  * 各调用方各自 create 一个独立队列（如博查、微信各一条，互不拖慢）。
  */

@@ -9,7 +9,7 @@ import { eq } from 'drizzle-orm';
 import { db, schema, toReportDTO } from '../db';
 import { grantCredits } from '../billing';
 import { track } from '../analytics';
-import { getOverview, getAccounts, getAccountDetail, getTimeseries, getConversationMessages, listInvites, createInvites, deleteInvite, getLatestOverviewRefs } from '../analytics/admin';
+import { getOverview, getAccounts, getAccountDetail, getTimeseries, getConversationMessages, listInvites, createInvites, deleteInvite, getLatestOverviewRefs, getOpsHealth, getProjectTimeline } from '../analytics/admin';
 import { storage } from '../storage';
 import { exportDocuments } from '../export';
 
@@ -35,6 +35,19 @@ app.post('/login', async (c) => {
 app.get('/overview', async (c) => {
   if (!checkToken(c)) return c.json(forbidden, 403);
   return c.json(await getOverview());
+});
+
+// 运维数据：系统健康 + 外部依赖 + 余额 + 当前在跑
+app.get('/ops/health', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  return c.json(await getOpsHealth());
+});
+
+// 账号下钻：某项目的运行时间线（合并 event_log + analytics，按级别过滤，倒序）
+app.get('/projects/:pid/timeline', async (c) => {
+  if (!checkToken(c)) return c.json(forbidden, 403);
+  const level = c.req.query('level') || undefined;
+  return c.json(await getProjectTimeline(c.req.param('pid'), { level }));
 });
 
 // 账号列表

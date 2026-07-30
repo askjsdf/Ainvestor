@@ -155,6 +155,8 @@ export interface AInvestorClient {
   startFullPipeline(projectId: string): Promise<void>;
   /** 一键全流程：停止（当前阶段跑完后停下） */
   stopFullPipeline(projectId: string): Promise<void>;
+  /** 停止当前阶段的运行（中断在途分析，可随后重试，不必废弃项目） */
+  stopRun(projectId: string): Promise<void>;
   /** 团队群聊发言：无 @ 默认给总监；@ 专家则该专家在群里直接答（mentions=被 @ 的专家） */
   sendTeamMessage(projectId: string, text: string, mentions?: AgentId[], refs?: MessageRefs): Promise<void>;
   /** 私聊某专家（独立上下文、多轮记忆） */

@@ -30,7 +30,7 @@ import { eventHub } from '../events/hub';
 import { db, schema } from '../db';
 import { config } from '../config';
 import { uid } from '../lib';
-import { wrapModelForCost } from '../analytics/modelCost';
+import { wrapModelForCost, withFallback } from '../analytics/modelCost';
 import { enterProjectCtx } from '../analytics/costctx';
 import { WorkflowRunner, type RunnerOpts } from './runner';
 import { ensureTeamConversation, ensurePrivateConversation, getConversation } from './conversations';
@@ -38,6 +38,7 @@ import { buildProjectContext, loadSourcesText, loadRefsText, loadProjectRow } fr
 import { runBackgroundCheck, refreshOverviewModules } from './overview';
 import { advanceStage, gotoStage, stageGateReason, setStageCursor, stageHasArtifact } from './pipeline';
 import { startResearchPlan, runResearchReport, runResearchReportAuto, getPendingResearch, startDueDiligencePlan, confirmDueDiligence, runDueDiligenceAuto } from './research';
+import { withRun, isBusy, abortRun } from './runLifecycle';
 import type { ResearchPlan } from '@ainvestor/agents';
 import { NEXT_ACTION_MEMO_OBJECTIVE, NEXT_ACTION_MEMO_INSTRUCTION } from '@ainvestor/agents';
 
@@ -67,22 +68,35 @@ function makeOpts(baseURL: string, provider: string): RunnerOpts {
   };
 }
 
-let _model = wrapModelForCost(createModel(config.llm));
-let _runner = new WorkflowRunner(_model, makeOpts(config.llm.baseURL, config.llm.provider));
-// eslint-disable-next-line no-console
-console.log(`[orchestrator] LLM = ${_model ? config.llm.provider + ':' + config.llm.model : 'MOCK(无 LLM)'}`);
+/** 备用模型是否可用（配了 provider+apiKey+model） */
+const fb = config.llmFallback;
+const fallbackReady = !!(fb.apiKey && fb.provider && fb.model);
 
-/** 运行时热切换模型（设置页保存后立即生效，无需重启） */
-export function reloadModel(cfg: { provider: string; model: string; apiKey: string; baseURL: string }) {
-  const opts = makeOpts(cfg.baseURL, cfg.provider);
-  _model = wrapModelForCost(createModel(cfg));
-  _runner = new WorkflowRunner(_model, opts);
-  // eslint-disable-next-line no-console
-  console.log(`[orchestrator] 模型已切换 → ${cfg.provider}:${cfg.model} | local=${!opts.parallel} maxTokens=${opts.maxTokens}`);
+/** 构建模型：主模型 → 备用兜底（L2.1）→ 成本/运行信号包装。 */
+function buildModel(primaryCfg: { provider: string; model: string; apiKey: string; baseURL: string; timeoutMs?: number }) {
+  const primary = createModel(primaryCfg);
+  const fallback = fallbackReady ? createModel(fb) : null;
+  return wrapModelForCost(withFallback(primary, fallback));
 }
 
-/** 每个项目同时只能跑一个工作流（防重叠） */
-const busy = new Set<string>();
+let _model = buildModel(config.llm);
+let _runner = new WorkflowRunner(_model, makeOpts(config.llm.baseURL, config.llm.provider));
+// eslint-disable-next-line no-console
+console.log(
+  `[orchestrator] LLM = ${_model ? config.llm.provider + ':' + config.llm.model : 'MOCK(无 LLM)'}` +
+    (fallbackReady ? ` | 备用 = ${fb.provider}:${fb.model}` : ' | 无备用模型'),
+);
+
+/** 运行时热切换模型（设置页保存后立即生效，无需重启）。备用模型仍取自环境配置。 */
+export function reloadModel(cfg: { provider: string; model: string; apiKey: string; baseURL: string }) {
+  const opts = makeOpts(cfg.baseURL, cfg.provider);
+  _model = buildModel(cfg);
+  _runner = new WorkflowRunner(_model, opts);
+  // eslint-disable-next-line no-console
+  console.log(`[orchestrator] 模型已切换 → ${cfg.provider}:${cfg.model}${fallbackReady ? ` | 备用 ${fb.provider}:${fb.model}` : ''} | local=${!opts.parallel} maxTokens=${opts.maxTokens}`);
+}
+
+// 并发锁 / 运行生命周期统一由 runLifecycle 提供（isBusy / withRun / abortRun）。
 
 // ─── 工具函数 ──────────────────────────────────────────────────────────────────
 
@@ -124,7 +138,7 @@ async function streamAgentMessage(
 /** 右侧按钮触发固定工作流 */
 export async function runWorkflow(projectId: string, workflowId: string): Promise<void> {
   enterProjectCtx(projectId); // 成本归因：本流程内 LLM/搜索归到该项目
-  if (busy.has(projectId)) {
+  if (isBusy(projectId)) {
     const msg: ChatMessage = { id: uid(), projectId, conversationId: teamConversationId(projectId), authorType: 'system', content: 'AInvestor正在处理上一项任务，请稍候…', createdAt: now() };
     await eventHub.emit({ type: 'chat.message', projectId, message: msg, at: now() });
     return;
@@ -137,42 +151,31 @@ export async function runWorkflow(projectId: string, workflowId: string): Promis
     await emitSystemMsg(projectId, reason);
     return;
   }
+  if (!_model) return;
+  const model = _model;
 
   // 背景调查：不走常规报告流程，直接跑总览编排（fan-out 模块 agent）
   if (workflowId === 'background_check') {
-    if (!_model) return;
-    busy.add(projectId);
-    try { await runBackgroundCheck(projectId, _model); } finally { busy.delete(projectId); }
+    await withRun(projectId, 'background_check', () => runBackgroundCheck(projectId, model));
     return;
   }
   // 深度尽调（合并阶段）：一次性为 5 位专家出计划 → 推「5 Tab 计划卡」等用户确认，不直接跑
   if (isDueDiligenceStage(workflowId)) {
-    if (!_model) return;
-    busy.add(projectId);
-    try { await startDueDiligencePlan(projectId, _model); } finally { busy.delete(projectId); }
+    await withRun(projectId, workflowId, () => startDueDiligencePlan(projectId, model));
     return;
   }
   // Deep research 报告阶段：先出研究计划卡（等用户确认后再执行），不直接跑
   if (isDeepResearchStage(workflowId)) {
-    if (!_model) return;
     const agentId = DEEP_RESEARCH_STAGE_AGENT[workflowId];
     const stage = PIPELINE_STAGE_MAP[workflowId];
-    busy.add(projectId);
-    try {
-      await startResearchPlan(projectId, _model, agentId, { overrides: stageOverrides(workflowId, stage?.title), kind: stage?.kind });
-    } finally {
-      busy.delete(projectId);
-    }
+    await withRun(projectId, workflowId, () =>
+      startResearchPlan(projectId, model, agentId, { overrides: stageOverrides(workflowId, stage?.title), kind: stage?.kind }),
+    );
     return;
   }
   const def = WORKFLOW_DEF_MAP[workflowId];
   if (!def) return;
-  busy.add(projectId);
-  try {
-    await _runner.run(def, projectId);
-  } finally {
-    busy.delete(projectId);
-  }
+  await withRun(projectId, workflowId, () => _runner.run(def, projectId));
 }
 
 /** 单模块重试（前端重试按钮） */
@@ -183,19 +186,20 @@ export async function retryOverviewModule(projectId: string, key: OverviewModule
 
 /** 用户「进入下一步」：游标前进（有任务在跑时不动） */
 export async function advanceProjectStage(projectId: string): Promise<void> {
-  if (busy.has(projectId)) return;
+  if (isBusy(projectId)) return;
   await advanceStage(projectId);
 }
 
 /** 用户「回到此阶段」：游标后退（有任务在跑时不动） */
 export async function gotoProjectStage(projectId: string, target: string): Promise<void> {
-  if (busy.has(projectId)) return;
+  if (isBusy(projectId)) return;
   await gotoStage(projectId, target);
 }
 
 /** 计划卡「开始研究」：合并 pending 上下文 + 前端回传的（可编辑）计划，执行 deep research */
 export async function confirmResearch(projectId: string, plan: ResearchPlan): Promise<void> {
-  if (!_model || busy.has(projectId)) return;
+  if (!_model || isBusy(projectId)) return;
+  const model = _model;
   const pending = getPendingResearch(projectId);
   if (!pending) {
     await emitSystemMsg(projectId, '研究计划已过期（可能服务重启），请重新点击开始。');
@@ -212,30 +216,25 @@ export async function confirmResearch(projectId: string, plan: ResearchPlan): Pr
     message: { id: uid(), projectId, conversationId: convId, authorType: 'agent', agentId: pending.agentId, content: planMd, createdAt: now() },
     at: now(),
   });
-  busy.add(projectId);
-  try {
-    await runResearchReport(projectId, _model, {
+  await withRun(projectId, pending.agentId, () =>
+    runResearchReport(projectId, model, {
       agentId: pending.agentId, plan, overrides: pending.overrides, kind: pending.kind,
       lineageId: pending.lineageId, conversationId: pending.conversationId,
-    });
-  } finally {
-    busy.delete(projectId);
-  }
+    }),
+  );
 }
 
 /** 计划卡「重新规划」：带用户调整意见重出计划卡（专家/上下文取自 pending） */
 export async function replanResearch(projectId: string, note?: string): Promise<void> {
-  if (!_model || busy.has(projectId)) return;
+  if (!_model || isBusy(projectId)) return;
+  const model = _model;
   const pending = getPendingResearch(projectId);
   if (!pending) return;
-  busy.add(projectId);
-  try {
-    await startResearchPlan(projectId, _model, pending.agentId, {
+  await withRun(projectId, pending.agentId, () =>
+    startResearchPlan(projectId, model, pending.agentId, {
       overrides: pending.overrides, kind: pending.kind, lineageId: pending.lineageId, conversationId: pending.conversationId, note,
-    });
-  } finally {
-    busy.delete(projectId);
-  }
+    }),
+  );
 }
 
 
@@ -246,29 +245,22 @@ export async function confirmDueDiligenceRun(
   projectId: string,
   confirmed: { agentId: AgentId; plan: ResearchPlan }[],
 ): Promise<void> {
-  if (!_model || busy.has(projectId)) return;
-  busy.add(projectId);
-  try {
-    await confirmDueDiligence(projectId, _model, confirmed);
-  } finally {
-    busy.delete(projectId);
-  }
+  if (!_model || isBusy(projectId)) return;
+  const model = _model;
+  await withRun(projectId, 'due_diligence', () => confirmDueDiligence(projectId, model, confirmed));
 }
 
 /** 「5 Tab 计划卡」重新规划：带调整意见重出 5 份计划 */
 export async function replanDueDiligence(projectId: string, note?: string): Promise<void> {
-  if (!_model || busy.has(projectId)) return;
-  busy.add(projectId);
-  try {
-    await startDueDiligencePlan(projectId, _model, { note });
-  } finally {
-    busy.delete(projectId);
-  }
+  if (!_model || isBusy(projectId)) return;
+  const model = _model;
+  await withRun(projectId, 'due_diligence', () => startDueDiligencePlan(projectId, model, { note }));
 }
 
 /** 单独重做某一位尽调专家：复用单阶段计划卡流程（续版本） */
 export async function redoDueDiligenceExpert(projectId: string, agentId: AgentId): Promise<void> {
-  if (!_model || busy.has(projectId)) return;
+  if (!_model || isBusy(projectId)) return;
+  const model = _model;
   const sub = DUE_DILIGENCE_SUBSTEPS.find((s) => s.agentId === agentId);
   if (!sub) return;
   const [prev] = await db
@@ -283,12 +275,9 @@ export async function redoDueDiligenceExpert(projectId: string, agentId: AgentId
       ),
     )
     .limit(1);
-  busy.add(projectId);
-  try {
-    await startResearchPlan(projectId, _model, agentId, { overrides: { title: sub.title }, lineageId: prev?.lineageId ?? undefined });
-  } finally {
-    busy.delete(projectId);
-  }
+  await withRun(projectId, agentId, () =>
+    startResearchPlan(projectId, model, agentId, { overrides: { title: sub.title }, lineageId: prev?.lineageId ?? undefined }),
+  );
 }
 
 /**
@@ -296,7 +285,7 @@ export async function redoDueDiligenceExpert(projectId: string, agentId: AgentId
  * 不回退游标、不影响下游报告，也不走计划卡（一键重出）。
  */
 export async function redoStage(projectId: string, stageId: string): Promise<void> {
-  if (!_model || busy.has(projectId)) return;
+  if (!_model || isBusy(projectId)) return;
   const model = _model;
   const stage = normalizeStageId(stageId);
 
@@ -315,8 +304,7 @@ export async function redoStage(projectId: string, stageId: string): Promise<voi
     return prev?.lineageId ?? undefined;
   };
 
-  busy.add(projectId);
-  try {
+  await withRun(projectId, stage, async () => {
     if (stage === 'background_check') {
       await runBackgroundCheck(projectId, model); // 背调重跑：整体刷新总览（各模块自带版本）
     } else if (isDueDiligenceStage(stage)) {
@@ -332,9 +320,7 @@ export async function redoStage(projectId: string, stageId: string): Promise<voi
       const lineageId = await latestLineage(agentId, kind);
       await runResearchReportAuto(projectId, model, agentId, { overrides: stageOverrides(stage, def?.title), kind: def?.kind, lineageId });
     }
-  } finally {
-    busy.delete(projectId);
-  }
+  });
 }
 
 // ─── 一键全流程（自动驾驶固定流程状态机）─────────────────────────────────────
@@ -343,9 +329,16 @@ export async function redoStage(projectId: string, stageId: string): Promise<voi
 
 const fullStop = new Set<string>();
 
-/** 用户点「停止」：当前阶段跑完后停下（无法中断进行中的 LLM 调用） */
+/** 用户点「停止」：标记协作停止（下一阶段不再跑）+ 尝试中断当前运行（signal 打通后可即时中断） */
 export function stopFullPipeline(projectId: string): void {
   fullStop.add(projectId);
+  abortRun(projectId, 'stopped');
+}
+
+/** 用户点单阶段「停止」：中断当前运行（withRun 发 run.failed 终态 + 释放锁；L0.2 已让在途 LLM/搜索即时中断） */
+export function stopRun(projectId: string): void {
+  fullStop.add(projectId); // 防御：若恰处于一键全流程也一并停下
+  abortRun(projectId, 'stopped');
 }
 
 /** auto 跑单个阶段（无计划卡）：尽调=顺序 5 专家；其余深研阶段=单专家 */
@@ -360,38 +353,37 @@ async function runStageAuto(projectId: string, stage: string): Promise<void> {
   await runResearchReportAuto(projectId, _model, def.agentId, { overrides: stageOverrides(stage, def.title), kind: def.kind });
 }
 
+/** 一键全流程整体超时（默认 40min，覆盖多阶段串行；可用 env 调整） */
+const FULL_PIPELINE_TIMEOUT_MS = Number(process.env.FULL_PIPELINE_TIMEOUT_MS ?? 40 * 60 * 1000);
+
 export async function runFullPipeline(projectId: string): Promise<void> {
   enterProjectCtx(projectId);
-  if (!_model || busy.has(projectId)) return;
+  if (!_model || isBusy(projectId)) return;
   fullStop.delete(projectId);
-  busy.add(projectId);
-  await eventHub.emit({ type: 'pipeline.auto', projectId, status: 'started', at: now() });
-  let outcome: 'done' | 'stopped' | 'error' = 'done';
-  try {
-    const proj = await loadProjectRow(projectId);
-    const startIdx = Math.max(1, stageIndex(normalizeStageId(proj?.currentStage))); // 跳过背景调查(idx 0)
-    for (let i = startIdx; i < PIPELINE_STAGE_IDS.length; i++) {
-      if (fullStop.has(projectId)) { outcome = 'stopped'; break; }
-      const stage = PIPELINE_STAGE_IDS[i];
-      await setStageCursor(projectId, stage);
-      await eventHub.emit({ type: 'pipeline.auto', projectId, status: 'stage', stage, at: now() });
-      if (await stageHasArtifact(projectId, stage)) continue; // 已完成不重跑
-      await runStageAuto(projectId, stage);
-      if (!(await stageHasArtifact(projectId, stage))) {
-        await emitSystemMsg(projectId, `一键全流程在「${stageTitle(stage)}」阶段未产出结果，已暂停。请手动处理后继续。`);
-        outcome = 'error';
-        break;
+  await withRun(projectId, 'full_pipeline', async ({ signal }) => {
+    await eventHub.emit({ type: 'pipeline.auto', projectId, status: 'started', at: now() });
+    let outcome: 'done' | 'stopped' | 'error' = 'done';
+    try {
+      const proj = await loadProjectRow(projectId);
+      const startIdx = Math.max(1, stageIndex(normalizeStageId(proj?.currentStage))); // 跳过背景调查(idx 0)
+      for (let i = startIdx; i < PIPELINE_STAGE_IDS.length; i++) {
+        if (fullStop.has(projectId) || signal.aborted) { outcome = 'stopped'; break; }
+        const stage = PIPELINE_STAGE_IDS[i];
+        await setStageCursor(projectId, stage);
+        await eventHub.emit({ type: 'pipeline.auto', projectId, status: 'stage', stage, at: now() });
+        if (await stageHasArtifact(projectId, stage)) continue; // 已完成不重跑
+        await runStageAuto(projectId, stage);
+        if (!(await stageHasArtifact(projectId, stage))) {
+          await emitSystemMsg(projectId, `一键全流程在「${stageTitle(stage)}」阶段未产出结果，已暂停。请手动处理后继续。`);
+          outcome = 'error';
+          break;
+        }
       }
+    } finally {
+      fullStop.delete(projectId);
+      await eventHub.emit({ type: 'pipeline.auto', projectId, status: outcome, at: now() });
     }
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('[orchestrator] runFullPipeline failed:', err);
-    outcome = 'error';
-  } finally {
-    fullStop.delete(projectId);
-    busy.delete(projectId);
-    await eventHub.emit({ type: 'pipeline.auto', projectId, status: outcome, at: now() });
-  }
+  }, { timeoutMs: FULL_PIPELINE_TIMEOUT_MS });
 }
 
 // ─── 团队群聊 ────────────────────────────────────────────────────────────────
@@ -504,32 +496,26 @@ async function directorTurn(projectId: string, convId: string, text: string, ref
   // 旁白（流式）入群
   await streamAgentMessage(projectId, convId, 'investment_director', plan.narration);
 
-  if (busy.has(projectId)) return;
+  if (isBusy(projectId)) return;
+  const model = _model;
 
   // 更新项目总览（复用单模块 agent）—— 仅「背景调查」阶段可用
-  if (plan.refreshOverview?.modules?.length && _model) {
+  if (plan.refreshOverview?.modules?.length && model) {
     if (currentStage !== 'background_check') {
       await emitSystemMsg(projectId, '总览更新只在「背景调查」阶段可用；如需重做总览，请先回到背景调查阶段。');
       return;
     }
-    busy.add(projectId);
-    try {
-      await refreshOverviewModules(projectId, _model, plan.refreshOverview.modules, plan.refreshOverview.focus);
-    } finally {
-      busy.delete(projectId);
-    }
+    const refresh = plan.refreshOverview;
+    await withRun(projectId, 'background_check', () =>
+      refreshOverviewModules(projectId, model, refresh.modules, refresh.focus),
+    );
     return;
   }
 
   // compose 动态编排：不动游标，视为「本阶段内补充分析」，直接跑
   if (plan.compose?.length) {
     const def = composeToWorkflowDef(plan.compose);
-    busy.add(projectId);
-    try {
-      await _runner.run(def, projectId);
-    } finally {
-      busy.delete(projectId);
-    }
+    await withRun(projectId, def.id, () => _runner.run(def, projectId));
     return;
   }
 
@@ -602,20 +588,20 @@ async function produceReportFromChat(
   }
 
   await streamAgentMessage(projectId, convId, agentId, `好的，我先就《${action.title}》${action.supersedesId ? '（在原报告上优化）' : ''}拟一份研究计划，请在卡片里确认或调整后点「开始研究」。`);
-  busy.add(projectId);
-  try {
-    // 统一走计划卡：先出计划，等用户确认再深度调研
-    await startResearchPlan(projectId, _model, agentId, {
-      overrides: { title: action.title, focus: action.focus },
-      lineageId,
-      conversationId: convId,
-    });
-  } catch (err) {
-    console.error('[orchestrator] produceReportFromChat failed:', err);
-    await streamAgentMessage(projectId, convId, agentId, '抱歉，拟定研究计划时出错了。');
-  } finally {
-    busy.delete(projectId);
-  }
+  const model = _model;
+  await withRun(projectId, agentId, async () => {
+    try {
+      // 统一走计划卡：先出计划，等用户确认再深度调研
+      await startResearchPlan(projectId, model, agentId, {
+        overrides: { title: action.title, focus: action.focus },
+        lineageId,
+        conversationId: convId,
+      });
+    } catch (err) {
+      console.error('[orchestrator] produceReportFromChat failed:', err);
+      await streamAgentMessage(projectId, convId, agentId, '抱歉，拟定研究计划时出错了。');
+    }
+  });
 }
 
 /** 某专家被 @ 后在团队群聊里自主响应：决定 直接回答 还是 产出/优化报告 */

@@ -291,6 +291,10 @@ export class RealClient implements AInvestorClient {
   async stopFullPipeline(projectId: string) {
     await this.req(`/api/projects/${projectId}/pipeline/stop`, { method: 'POST' });
   }
+
+  async stopRun(projectId: string) {
+    await this.req(`/api/projects/${projectId}/run/stop`, { method: 'POST' });
+  }
   async sendTeamMessage(projectId: string, text: string, mentions?: AgentId[], refs?: MessageRefs) {
     await this.req(`/api/projects/${projectId}/team/messages`, {
       method: 'POST',

@@ -5,7 +5,7 @@
  *       每模块「AI过程」按钮查看持久化的调研动作（调试用）。
  */
 import { useMemo, useState } from 'react';
-import { Loader2, ScanSearch, RotateCw, FileSearch, Activity, Search, Link2, Download } from 'lucide-react';
+import { Loader2, ScanSearch, RotateCw, FileSearch, Activity, Search, Link2, Download, Square } from 'lucide-react';
 import type { OverviewField, OverviewFieldStatus, OverviewModule, OverviewModuleKey, ProjectOverview } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { client } from '@/services';
@@ -48,6 +48,7 @@ export function OverviewView() {
   const progress = useWorkstationStore((s) => s.overviewProgress);
   const startWorkflow = useWorkstationStore((s) => s.startWorkflow);
   const retry = useWorkstationStore((s) => s.retryOverviewModule);
+  const stopRun = useWorkstationStore((s) => s.stopRun);
 
   if (!overview || overview.status === 'idle') return <EmptyState onStart={() => startWorkflow('background_check')} />;
 
@@ -62,7 +63,7 @@ export function OverviewView() {
             <OverviewExportMenu projectId={projectId} />
           </div>
         )}
-        <Hero overview={overview} isRunning={isRunning} onRegen={() => startWorkflow('background_check')} />
+        <Hero overview={overview} isRunning={isRunning} onRegen={() => startWorkflow('background_check')} onStop={() => void stopRun()} />
         {isRunning && <ActionFeed feed={progress.feed} />}
         <Summary overview={overview} />
         {MODULES.map((m) => (
@@ -135,7 +136,7 @@ function moduleSeverity(block?: OverviewModule): OverviewFieldStatus | 'error' |
   if (sts.includes('ext')) return 'ext';
   return 'bp';
 }
-function Hero({ overview, isRunning, onRegen }: { overview: ProjectOverview; isRunning: boolean; onRegen: () => void }) {
+function Hero({ overview, isRunning, onRegen, onStop }: { overview: ProjectOverview; isRunning: boolean; onRegen: () => void; onStop: () => void }) {
   const oneLiner = fieldText(val(overview, 'positioning', 'oneLiner')) || (isRunning ? '正在建立项目总览…' : '（暂无一句话定位）');
   const done = MODULES.filter((m) => { const st = overview.modules[m.key]?.status; return st === 'ready' || st === 'error'; }).length;
   const counts = useMemo(() => {
@@ -155,11 +156,19 @@ function Hero({ overview, isRunning, onRegen }: { overview: ProjectOverview; isR
             {isRunning && <Loader2 size={15} className="animate-spin opacity-80" />}{oneLiner}
           </div>
         </div>
-        <button onClick={onRegen} disabled={isRunning}
-          className="flex flex-shrink-0 items-center gap-1 rounded-[10px] px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-40"
-          style={{ background: 'rgba(255,255,255,.14)', border: '1px solid rgba(255,255,255,.2)' }}>
-          <RotateCw size={12} /> {isRunning ? '调查中' : '重新生成'}
-        </button>
+        {isRunning ? (
+          <button onClick={onStop} title="中断背景调查（可随后重新生成，不必废弃项目）"
+            className="flex flex-shrink-0 items-center gap-1 rounded-[10px] px-2.5 py-1.5 text-[11px] font-bold"
+            style={{ background: 'rgba(239,68,68,.22)', border: '1px solid rgba(239,68,68,.4)' }}>
+            <Square size={12} /> 停止
+          </button>
+        ) : (
+          <button onClick={onRegen}
+            className="flex flex-shrink-0 items-center gap-1 rounded-[10px] px-2.5 py-1.5 text-[11px] font-bold"
+            style={{ background: 'rgba(255,255,255,.14)', border: '1px solid rgba(255,255,255,.2)' }}>
+            <RotateCw size={12} /> 重新生成
+          </button>
+        )}
       </div>
 
       {/* 进度条（运行中） */}

@@ -133,6 +133,23 @@ export interface RunCompletedEvent {
   at: string;
 }
 
+/**
+ * 运行终止（失败/超时/被停止）——稳定性方案 L0.1 的「终态必达」信号。
+ * 前端收到即清掉一切"运行中"指示（run/research/dd/autoPipeline），重新放开重试与推进入口，
+ * 从而把"永久假卡"降级为"这步结束了，可重试"。
+ */
+export interface RunFailedEvent {
+  type: 'run.failed';
+  projectId: string;
+  /** WorkflowRunner run 才有；背景调查/计划卡等直调路径可能无 runId */
+  runId?: string;
+  /** 运行类型（阶段 id / 'full_pipeline' / 'background_check' 等），供旁白与日志 */
+  kind: string;
+  reason: 'timeout' | 'stopped' | 'error';
+  message?: string;
+  at: string;
+}
+
 export interface ErrorEvent {
   type: 'error';
   projectId: string;
@@ -259,6 +276,7 @@ export type AgentEvent =
   | BlockerResolvedEvent
   | DeliverableUpdatedEvent
   | RunCompletedEvent
+  | RunFailedEvent
   | OverviewUpdatedEvent
   | OverviewProgressEvent
   | SourceUpdatedEvent

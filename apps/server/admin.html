@@ -105,6 +105,7 @@
     <div class="brand" style="cursor:pointer" onclick="location.hash='#/'">AInvestor <small>运营后台</small></div>
     <div>
       <button class="btn ghost sm" onclick="location.hash='#/'">仪表盘</button>
+      <button class="btn ghost sm" onclick="location.hash='#/ops'">运维数据</button>
       <button class="btn ghost sm" onclick="location.hash='#/invites'">邀请码</button>
       <button class="btn ghost sm" onclick="reload()">刷新</button>
       <button class="btn ghost sm" onclick="logout()">退出</button>
@@ -134,7 +135,7 @@
 <script>
 const $=id=>document.getElementById(id);
 let TOKEN=localStorage.getItem('ainv_admin_token')||'';
-let chart=null, ACCT=null, ACCTTAB='项目', CURCONV=null;
+let chart=null, ACCT=null, ACCTTAB='项目', CURCONV=null, TLPROJ=null, TLLEVEL='all';
 let INV={summary:{},invites:[]}, INVFILTER='all', INVSEARCH='';
 function toast(msg){let t=$('toast');if(!t){t=document.createElement('div');t.id='toast';t.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#050505;color:#fff;padding:9px 16px;border-radius:11px;font-weight:700;font-size:12px;z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.2);opacity:0;transition:opacity .2s';document.body.appendChild(t)}t.textContent=msg;t.style.opacity='1';clearTimeout(t._t);t._t=setTimeout(()=>t.style.opacity='0',1400)}
 async function copyText(t){try{await navigator.clipboard.writeText(t);toast('已复制')}catch(e){alert('复制失败，请手动复制：\n'+t)}}
@@ -177,8 +178,33 @@ window.addEventListener('hashchange',()=>route());
 function route(force){
   const m=location.hash.match(/^#\/a\/(.+)$/);
   if(m) renderAccount(m[1]);
+  else if(location.hash==='#/ops') renderOps();
   else if(location.hash==='#/invites') renderInvites();
   else renderDashboard(force);
+}
+
+/* ---- 运维数据（系统健康 / 外部依赖 / 余额 / 当前在跑） ---- */
+async function renderOps(){
+  ACCT=null;
+  $('view').innerHTML='<div class="muted" style="padding:40px 0">加载中…</div>';
+  try{
+    const h=await api('/ops/health');
+    const kg=(title,items)=>'<h2 class="sec">'+title+'</h2><div class="kpis">'+items.map(([l,v,c])=>'<div class="kpi"><div class="l">'+l+'</div><div class="v '+(c||'')+'">'+v+'</div></div>').join('')+'</div>';
+    const r=h.runs||{};
+    const balRows=(h.balances||[]).map(b=>'<tr><td>'+esc(b.label)+'</td><td>'+(b.ok?('<b>'+(b.value!=null?b.value.toLocaleString():'—')+'</b> '+esc(b.unit||'')):'<span class="tag low">查询失败</span>')+'</td><td>'+(b.note?esc(b.note):'')+'</td><td class="muted">'+fmt(b.at)+'</td></tr>').join('')
+      || '<tr><td colspan="4" class="muted">暂无余额数据（未配置对应 key，或首次探测未完成）</td></tr>';
+    const extRows=(h.external||[]).map(x=>{const bad=x.errors24h>0;return '<tr><td>'+esc(x.label)+'</td><td>'+x.calls24h+'</td><td><span class="tag '+(bad?'low':'ok')+'">'+x.errors24h+'</span></td></tr>'}).join('');
+    const busyRows=(h.busy||[]).length
+      ? h.busy.map(b=>{const slow=b.runningMs>5*60*1000;return '<tr><td>'+esc(b.kind)+'</td><td class="'+(slow?'':'muted')+'">'+Math.round(b.runningMs/1000)+' 秒'+(slow?' ⚠️卡很久了':'')+'</td><td class="muted">'+esc(b.projectId)+'</td></tr>'}).join('')
+      : '<tr><td colspan="3" class="muted">当前无运行</td></tr>';
+    $('view').innerHTML=
+      kg('运行健康（近 24h）',[['总运行',r.total||0],['成功',r.done||0,'g'],['失败',r.failed||0,(r.failed>0?'r':'')],['超时',r.timeout||0,(r.timeout>0?'r':'')],['用户停止',r.stopped||0,'a'],['失败率',(r.failRate||0)+'%',(r.failRate>10?'r':'g')]])
+      +kg('报告失败',[['近24h',h.reportsFailed24h||0,(h.reportsFailed24h>0?'r':'')],['近7天',h.reportsFailed7d||0,(h.reportsFailed7d>0?'a':'')]])
+      +'<h2 class="sec">外部依赖（近 24h）</h2><div class="card pad" style="overflow-x:auto"><table><thead><tr><th>服务</th><th>调用次数</th><th>错误次数</th></tr></thead><tbody>'+extRows+'</tbody></table></div>'
+      +'<h2 class="sec">外部余额</h2><div class="card pad" style="overflow-x:auto"><table><thead><tr><th>服务</th><th>余额</th><th>备注</th><th>更新时间</th></tr></thead><tbody>'+balRows+'</tbody></table></div>'
+      +'<h2 class="sec">当前在跑</h2><div class="card pad" style="overflow-x:auto"><table><thead><tr><th>阶段</th><th>已运行</th><th>项目</th></tr></thead><tbody>'+busyRows+'</tbody></table></div>'
+      +'<div class="muted" style="margin-top:10px;font-size:12px">数据生成于 '+fmt(h.generatedAt)+' · 余额每 10 分钟探测一次</div>';
+  }catch(e){$('view').innerHTML='<div class="err" style="padding:40px 0">加载失败：'+esc(e.message||e)+'</div>'}
 }
 
 /* ---- dashboard ---- */
@@ -222,7 +248,7 @@ function renderRows(){
 async function renderAccount(orgId){
   const keep = ACCT && ACCT.orgId===orgId; // 同账号刷新 → 保留当前 Tab / 会话
   $('view').innerHTML='<div class="muted" style="padding:40px 0">加载中…</div>';
-  try{ ACCT=await api('/accounts/'+orgId); if(!keep){ACCTTAB='项目';CURCONV=null;} drawAccount(); }
+  try{ ACCT=await api('/accounts/'+orgId); if(!keep){ACCTTAB='项目';CURCONV=null;TLPROJ=null;} drawAccount(); }
   catch(e){$('view').innerHTML='<div class="err" style="padding:40px 0">加载失败：'+esc(e.message||e)+'</div>'}
 }
 function drawAccount(){
@@ -233,17 +259,46 @@ function drawAccount(){
     +'<div class="snap"><div><b>'+d.projects.length+'</b>项目</div><div><b>'+d.reports.length+'</b>报告</div><div><b>'+(d.cost.tokens||0).toLocaleString()+'</b>token</div><div><b>¥'+(d.cost.wechatCostYuan||'0.0')+'</b>微信成本</div></div></div>'
     +'<div style="text-align:right"><div class="muted" style="font-size:11px">积分余额</div><div style="font-size:30px;font-weight:900;letter-spacing:-1px">'+d.credits+'</div>'
     +'<button class="btn sm" style="margin-top:6px" onclick="openModal(\''+esc(u.email||'')+'\')">充值</button></div></div>';
-  const tabs=['项目','聊天','文档','产出物','行为','积分成本'];
+  const tabs=['项目','运行时间线','聊天','文档','产出物','行为','积分成本'];
   const bar='<div class="tabs">'+tabs.map(t=>'<div class="tab '+(ACCTTAB===t?'on':'')+'" onclick="setTab(\''+t+'\')">'+t+'</div>').join('')+'</div>';
   $('view').innerHTML=head+bar+'<div class="card pad" id="tabc"></div>';
   drawTab();
 }
 function setTab(t){ACCTTAB=t;drawAccount()}
+function onTlProj(){TLPROJ=$('tlproj').value;loadTimeline()}
+function onTlLevel(){TLLEVEL=$('tllevel').value;loadTimeline()}
+async function loadTimeline(){
+  const body=$('tlbody'); if(!body||!TLPROJ)return;
+  body.innerHTML='<div class="muted" style="padding:20px">加载中…</div>';
+  try{
+    const r=await api('/projects/'+encodeURIComponent(TLPROJ)+'/timeline?level='+TLLEVEL);
+    if(!r.entries||!r.entries.length){body.innerHTML='<div class="muted" style="padding:20px">该级别下暂无记录</div>';return}
+    const color={info:'#8a8a8e',warn:'#b25e09',error:'#c0362c'};
+    const rows=r.entries.map(e=>{
+      const bg=e.level==='error'?'rgba(192,54,44,.09)':e.level==='warn'?'rgba(178,94,9,.07)':'transparent';
+      const det=e.detail?'<div style="margin-top:3px;color:#737373;white-space:pre-wrap;font-size:11px;line-height:1.5">'+esc(String(e.detail).slice(0,600))+'</div>':'';
+      return '<div style="display:grid;grid-template-columns:50px 9px 68px 1fr;gap:8px;align-items:start;padding:5px 8px;border-radius:8px;background:'+bg+'">'
+        +'<span style="color:#a9a9ad;font-variant-numeric:tabular-nums;font-size:11px">'+fmtT(e.at)+'</span>'
+        +'<span style="width:7px;height:7px;border-radius:50%;margin-top:5px;background:'+color[e.level]+'"></span>'
+        +'<span style="color:#8a8a8e;font-weight:700;font-size:11px">'+esc(e.source)+'</span>'
+        +'<span style="font-size:12px">'+esc(e.title)+det+'</span></div>';
+    }).join('');
+    body.innerHTML=(r.truncated?'<div class="muted" style="font-size:11px;margin-bottom:6px">仅显示最近约 300 条</div>':'')+'<div style="display:flex;flex-direction:column;gap:2px">'+rows+'</div>';
+  }catch(e){body.innerHTML='<div class="err">加载失败：'+esc(e.message||e)+'</div>'}
+}
 function drawTab(){
   const d=ACCT, c=$('tabc');
   const row=(t,s,extra)=>'<div class="row"><div><div class="t">'+t+'</div><div class="s">'+s+'</div></div><div>'+(extra||'')+'</div></div>';
   if(ACCTTAB==='项目'){
     c.innerHTML='<div class="list">'+(d.projects.map(p=>row(esc(p.name)+' <span class="chip">'+esc(p.industry||'—')+'</span>',(p.currentStage||'')+' · 进度 '+(p.analyzedPercent||0)+'% · '+fmt(p.createdAt))).join('')||'<div class="muted">无项目</div>')+'</div>';
+  }else if(ACCTTAB==='运行时间线'){
+    const projs=d.projects||[];
+    if(!projs.length){c.innerHTML='<div class="muted">无项目</div>';return}
+    if(!TLPROJ||!projs.some(p=>p.id===TLPROJ)) TLPROJ=projs[0].id;
+    const popts=projs.map(p=>'<option value="'+p.id+'"'+(p.id===TLPROJ?' selected':'')+'>'+esc(p.name)+'</option>').join('');
+    const lopts=[['all','全部'],['warn','仅警告+错误'],['error','仅错误']].map(a=>'<option value="'+a[0]+'"'+(TLLEVEL===a[0]?' selected':'')+'>'+a[1]+'</option>').join('');
+    c.innerHTML='<div class="toolbar" style="gap:8px;flex-wrap:wrap"><select id="tlproj" onchange="onTlProj()" style="max-width:260px">'+popts+'</select><select id="tllevel" onchange="onTlLevel()">'+lopts+'</select><button class="btn ghost sm" onclick="loadTimeline()">刷新</button></div><div id="tlbody"><div class="muted" style="padding:20px">加载中…</div></div>';
+    loadTimeline();
   }else if(ACCTTAB==='聊天'){
     const byP=d.conversationsByProject||{};
     const proj=d.projects.filter(p=>(byP[p.id]||[]).length);

@@ -11,7 +11,9 @@
     "dev:web": "pnpm --filter @ainvestor/web run dev",
     "build": "pnpm --filter @ainvestor/web run build",
     "preview": "pnpm --filter @ainvestor/web run preview",
-    "typecheck": "pnpm --filter @ainvestor/shared run typecheck && pnpm --filter @ainvestor/db run typecheck && pnpm --filter @ainvestor/agents run typecheck && pnpm --filter @ainvestor/server run typecheck && pnpm --filter @ainvestor/web run typecheck"
+    "typecheck": "pnpm --filter @ainvestor/shared run typecheck && pnpm --filter @ainvestor/db run typecheck && pnpm --filter @ainvestor/agents run typecheck && pnpm --filter @ainvestor/server run typecheck && pnpm --filter @ainvestor/web run typecheck",
+    "smoke": "node scripts/smoke.mjs",
+    "test": "pnpm --filter @ainvestor/server run test"
   },
   "engines": {
     "node": ">=20"

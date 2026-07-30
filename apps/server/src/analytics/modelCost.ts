@@ -4,13 +4,59 @@
  */
 import { wrapLanguageModel, type LanguageModelV1 } from 'ai';
 import { track } from './index';
-import { currentProjectId } from './costctx';
+import { currentProjectId, currentRunSignal } from './costctx';
+import { anySignal } from '../lib';
+
+/**
+ * 主模型失败 → 自动切备用模型（稳定性方案 L2.1）。
+ * 中止类失败（用户「停止」/看门狗超时导致的 abort）不兜底——那是有意取消，不该再烧备用额度。
+ * 供应商 4xx/5xx、网络错误、模型名变更（7/25 事故那类）→ 切备用。
+ */
+export function withFallback(primary: LanguageModelV1 | null, fallback: LanguageModelV1 | null): LanguageModelV1 | null {
+  if (!primary) return fallback;
+  if (!fallback) return primary;
+  const onFail = (params: { abortSignal?: AbortSignal }, e: unknown): boolean => {
+    if (params.abortSignal?.aborted) return false; // 中止 → 不兜底，直接抛
+    // eslint-disable-next-line no-console
+    console.warn('[llm] ⚠️ 主模型失败，切换备用模型：', String((e as Error)?.message ?? e).slice(0, 140));
+    void track('llm.fallback', { projectId: currentProjectId(), props: { reason: String((e as Error)?.message ?? e).slice(0, 120) } });
+    return true;
+  };
+  return wrapLanguageModel({
+    model: primary,
+    middleware: {
+      wrapGenerate: async ({ doGenerate, params }) => {
+        try {
+          return await doGenerate();
+        } catch (e) {
+          if (!onFail(params, e)) throw e;
+          return await fallback.doGenerate(params);
+        }
+      },
+      wrapStream: async ({ doStream, params }) => {
+        try {
+          return await doStream();
+        } catch (e) {
+          if (!onFail(params, e)) throw e;
+          return await fallback.doStream(params);
+        }
+      },
+    },
+  });
+}
 
 export function wrapModelForCost(model: LanguageModelV1 | null): LanguageModelV1 | null {
   if (!model) return null;
   return wrapLanguageModel({
     model,
     middleware: {
+      // 把「当前运行的中断信号」并入每次 LLM 调用的 abortSignal（稳定性方案 L0.2）：
+      // 看门狗超时 / 用户「停止」→ 立即中断在途的 generateText / generateObject。
+      transformParams: async ({ params }) => {
+        const run = currentRunSignal();
+        if (run) params.abortSignal = anySignal([params.abortSignal, run]);
+        return params;
+      },
       wrapGenerate: async ({ doGenerate }) => {
         const r = await doGenerate();
         const u = r.usage;
