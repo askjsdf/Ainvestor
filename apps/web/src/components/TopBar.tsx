@@ -9,17 +9,22 @@ import {
   Settings,
   LogOut,
   BookOpen,
+  Languages,
 } from 'lucide-react';
 import { useUiStore } from '@/store/uiStore';
 import { useAppStore } from '@/store/appStore';
 import { userAvatar } from '@/lib/avatar';
+import { useT } from '@/i18n';
 
 export function TopBar() {
+  const t = useT();
   const search = useUiStore((s) => s.search);
   const setSearch = useUiStore((s) => s.setSearch);
   const openNewProject = useUiStore((s) => s.openNewProject);
   const theme = useUiStore((s) => s.theme);
   const toggleTheme = useUiStore((s) => s.toggleTheme);
+  const locale = useUiStore((s) => s.locale);
+  const toggleLocale = useUiStore((s) => s.toggleLocale);
   const user = useAppStore((s) => s.user);
   const logout = useAppStore((s) => s.logout);
   const navigate = useNavigate();
@@ -54,7 +59,7 @@ export function TopBar() {
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="搜索项目、行业、状态"
+          placeholder={t('topbar.searchPlaceholder')}
           className="w-full bg-transparent px-2.5 py-1.5 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-400"
         />
       </div>
@@ -64,16 +69,26 @@ export function TopBar() {
         <button
           type="button"
           onClick={() => navigate('/knowledge')}
-          title="投研知识库"
+          title={t('topbar.kbTitle')}
           className="ios26-icon-button flex items-center gap-1.5 rounded-[8px] px-2.5 py-1.5 text-xs font-bold text-neutral-600"
         >
           <BookOpen size={16} />
-          <span className="hidden sm:inline">知识库</span>
+          <span className="hidden sm:inline">{t('topbar.kb')}</span>
         </button>
         <button
           type="button"
-          title={theme === 'dark' ? '切换亮色模式' : '切换暗色模式'}
-          aria-label={theme === 'dark' ? '切换亮色模式' : '切换暗色模式'}
+          title={t('topbar.langTitle')}
+          aria-label={t('topbar.langTitle')}
+          onClick={toggleLocale}
+          className="ios26-icon-button flex items-center gap-1 rounded-[8px] px-2 py-1.5 text-xs font-bold text-neutral-600"
+        >
+          <Languages size={16} />
+          <span>{locale === 'en' ? '中' : 'EN'}</span>
+        </button>
+        <button
+          type="button"
+          title={theme === 'dark' ? t('topbar.toLight') : t('topbar.toDark')}
+          aria-label={theme === 'dark' ? t('topbar.toLight') : t('topbar.toDark')}
           aria-pressed={theme === 'dark'}
           onClick={toggleTheme}
           className="ios26-icon-button rounded-[8px] p-1.5 text-neutral-600"
@@ -85,7 +100,7 @@ export function TopBar() {
           className="ios26-primary flex h-9 items-center gap-1.5 rounded-[8px] px-3 text-xs font-bold transition-colors"
         >
           <Plus size={15} strokeWidth={2.5} />
-          <span className="hidden whitespace-nowrap sm:inline">上传项目BP</span>
+          <span className="hidden whitespace-nowrap sm:inline">{t('topbar.uploadBp')}</span>
         </button>
 
         {/* 头像 + 菜单 */}
@@ -113,13 +128,13 @@ export function TopBar() {
                 }}
                 className="flex w-full items-center gap-2.5 px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-black/[0.04]"
               >
-                <Settings size={15} /> 设置
+                <Settings size={15} /> {t('common.settings')}
               </button>
               <button
                 onClick={handleLogout}
                 className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-red-500 hover:bg-red-50"
               >
-                <LogOut size={15} /> 退出登录
+                <LogOut size={15} /> {t('common.logout')}
               </button>
             </div>
           )}

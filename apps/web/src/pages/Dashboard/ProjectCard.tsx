@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FileText, CheckCircle2, Trash2, MoreVertical, PencilLine } from 'lucide-react';
-import { normalizeStageId, stageTitle, type Project } from '@ainvestor/shared';
+import { normalizeStageId, type Project } from '@ainvestor/shared';
 import { RadarChart } from '@/components/RadarChart';
-import { RISK_META } from '@/lib/projectMeta';
 import { userAvatar } from '@/lib/avatar';
 import { useProjectsStore } from '@/store/projectsStore';
+import { useT } from '@/i18n';
 
 export function ProjectCard({ project }: { project: Project }) {
+  const t = useT();
   const navigate = useNavigate();
   const deleteProject = useProjectsStore((s) => s.delete);
   const renameProject = useProjectsStore((s) => s.rename);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const stageLabel = stageTitle(normalizeStageId(project.currentStage));
-  const risk = RISK_META[project.riskLevel];
+  const stageLabel = t('stage.' + normalizeStageId(project.currentStage));
+  const riskLabel = t('risk.' + project.riskLevel);
   const screeningScore = (project.aiConfidence / 10).toFixed(1);
   // 真初筛雷达：仅当存在且有非零评分时才渲染，否则显示空态
   const hasRadar = Array.isArray(project.radar) && project.radar.some((d) => (d?.score ?? 0) > 0);
@@ -33,14 +34,14 @@ export function ProjectCard({ project }: { project: Project }) {
   const handleRename = (e: React.MouseEvent) => {
     e.stopPropagation();
     setMenuOpen(false);
-    const next = prompt('重命名项目', project.name)?.trim();
+    const next = prompt(t('project.renamePrompt'), project.name)?.trim();
     if (next && next !== project.name) void renameProject(project.id, next);
   };
 
   const handleDelete = (e: React.MouseEvent) => {
     e.stopPropagation();
     setMenuOpen(false);
-    if (confirm(`确定要删除项目 \"${project.name}\" 吗？此操作不可恢复。`)) {
+    if (confirm(t('project.deleteConfirm', { name: project.name }))) {
       void deleteProject(project.id);
     }
   };
@@ -64,7 +65,7 @@ export function ProjectCard({ project }: { project: Project }) {
           <div className="mt-3 flex items-end gap-2.5">
             <span className="text-[34px] font-black leading-none tracking-normal text-black">{screeningScore}</span>
             <span className="pb-[2px] text-lg font-bold leading-none text-neutral-400">/10</span>
-            <span className="pb-[2px] text-base font-bold leading-none text-neutral-400">（AI 综合评分）</span>
+            <span className="pb-[2px] text-base font-bold leading-none text-neutral-400">{t('project.aiScore')}</span>
           </div>
           <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-neutral-500">
             {project.description}
@@ -78,7 +79,7 @@ export function ProjectCard({ project }: { project: Project }) {
           ) : (
             <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-center text-neutral-300">
               <FileText size={20} />
-              <span className="text-[10px] font-semibold leading-tight">暂无初筛评分</span>
+              <span className="text-[10px] font-semibold leading-tight">{t('project.noScore')}</span>
             </div>
           )}
         </div>
@@ -89,12 +90,12 @@ export function ProjectCard({ project }: { project: Project }) {
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className={tagClass}>{stageLabel}</span>
-            <span className={tagClass}>{risk.label}</span>
+            <span className={tagClass}>{riskLabel}</span>
             <span className={tagClass}>
-              <FileText size={12} className={tagIconClass} /> {project.sourceCount} 资料
+              <FileText size={12} className={tagIconClass} /> {t('project.sources', { n: project.sourceCount })}
             </span>
             <span className={tagClass}>
-              <CheckCircle2 size={12} className={tagIconClass} /> {project.analyzedPercent}% 已分析
+              <CheckCircle2 size={12} className={tagIconClass} /> {t('project.analyzed', { n: project.analyzedPercent })}
             </span>
           </div>
 
@@ -113,8 +114,8 @@ export function ProjectCard({ project }: { project: Project }) {
                   setMenuOpen((v) => !v);
                 }}
                 className="ios26-icon-button rounded-[11px] p-1.5 transition-all"
-                title="更多操作"
-                aria-label="更多操作"
+                title={t('project.moreActions')}
+                aria-label={t('project.moreActions')}
                 aria-expanded={menuOpen}
               >
                 <MoreVertical size={16} />
@@ -131,7 +132,7 @@ export function ProjectCard({ project }: { project: Project }) {
                     className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold text-neutral-700 hover:bg-black/[0.04]"
                   >
                     <PencilLine size={14} className="text-neutral-400" />
-                    重命名
+                    {t('project.rename')}
                   </button>
                   <div className="my-1 border-t border-black/5" />
                   <button
@@ -140,7 +141,7 @@ export function ProjectCard({ project }: { project: Project }) {
                     className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold text-red-500 hover:bg-red-50"
                   >
                     <Trash2 size={14} />
-                    删除
+                    {t('project.delete')}
                   </button>
                 </div>
               )}

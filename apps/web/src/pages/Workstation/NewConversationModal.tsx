@@ -7,10 +7,12 @@ import { X, Check } from 'lucide-react';
 import { AGENT_LIST, type AgentId } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { agentAvatar } from '@/lib/avatar';
+import { useT } from '@/i18n';
 
 const EXCLUDED: AgentId[] = ['meeting_manager', 'investment_director'];
 
 export function NewConversationModal({ onClose, onCreated }: { onClose: () => void; onCreated?: () => void }) {
+  const t = useT();
   const createConversation = useWorkstationStore((s) => s.createConversation);
   const [selected, setSelected] = useState<AgentId[]>([]);
   const [title, setTitle] = useState('');
@@ -38,26 +40,26 @@ export function NewConversationModal({ onClose, onCreated }: { onClose: () => vo
         {/* 头 */}
         <div className="flex items-center justify-between border-b border-black/5 px-5 py-3.5 dark:border-white/10">
           <div>
-            <h3 className="text-[15px] font-black text-[var(--ios26-text)]">新建对话</h3>
-            <p className="mt-0.5 text-[11px] text-[var(--ios26-muted)]">选择专家开启一个新的讨论；不 @ 时全体依次作答。</p>
+            <h3 className="text-[15px] font-black text-[var(--ios26-text)]">{t('newconv.title')}</h3>
+            <p className="mt-0.5 text-[11px] text-[var(--ios26-muted)]">{t('newconv.subtitle')}</p>
           </div>
           <button onClick={onClose} className="ios26-icon-button rounded-[10px] p-1.5 text-neutral-400"><X size={16} /></button>
         </div>
 
         {/* 标题 */}
         <div className="px-5 pt-4">
-          <label className="text-[11px] font-bold uppercase tracking-wide text-[var(--ios26-muted)]">对话标题（可选）</label>
+          <label className="text-[11px] font-bold uppercase tracking-wide text-[var(--ios26-muted)]">{t('newconv.titleLabel')}</label>
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="如：赛道与竞争专项讨论"
+            placeholder={t('newconv.titlePlaceholder')}
             className="ios26-command mt-1.5 w-full rounded-[12px] px-3 py-2 text-sm font-medium text-[var(--ios26-text)] outline-none placeholder:text-neutral-400"
           />
         </div>
 
         {/* 专家多选 */}
         <div className="px-5 pb-2 pt-4">
-          <label className="text-[11px] font-bold uppercase tracking-wide text-[var(--ios26-muted)]">参与专家（{selected.length} 已选）</label>
+          <label className="text-[11px] font-bold uppercase tracking-wide text-[var(--ios26-muted)]">{t('newconv.members', { n: selected.length })}</label>
           <div className="mt-2 grid max-h-64 grid-cols-2 gap-1.5 overflow-y-auto custom-scrollbar">
             {experts.map((a) => {
               const on = selected.includes(a.id);
@@ -71,8 +73,7 @@ export function NewConversationModal({ onClose, onCreated }: { onClose: () => vo
                 >
                   <img src={agentAvatar(a.avatarSeed)} className="h-7 w-7 flex-shrink-0 rounded-full object-contain" />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-bold text-[var(--ios26-text)]">{a.nickname}</div>
-                    <div className="truncate text-[10px] text-[var(--ios26-muted)]">{a.roleCh.split('（')[0]}</div>
+                    <div className="truncate text-xs font-bold text-[var(--ios26-text)]">{t('agent.' + a.id)}</div>
                   </div>
                   {on && <Check size={14} className="flex-shrink-0 text-black dark:text-white" />}
                 </button>
@@ -83,13 +84,13 @@ export function NewConversationModal({ onClose, onCreated }: { onClose: () => vo
 
         {/* 底 */}
         <div className="flex items-center justify-end gap-2 border-t border-black/5 px-5 py-3 dark:border-white/10">
-          <button onClick={onClose} className="ios26-chip rounded-[11px] px-3.5 py-2 text-[13px] font-bold text-neutral-500">取消</button>
+          <button onClick={onClose} className="ios26-chip rounded-[11px] px-3.5 py-2 text-[13px] font-bold text-neutral-500">{t('common.cancel')}</button>
           <button
             onClick={() => void submit()}
             disabled={!selected.length || busy}
             className="ios26-primary rounded-[11px] px-4 py-2 text-[13px] font-bold transition-all disabled:opacity-40"
           >
-            {busy ? '创建中…' : '开始对话'}
+            {busy ? t('newconv.creating') : t('newconv.start')}
           </button>
         </div>
       </div>

@@ -4,6 +4,7 @@ import { Mail, Lock, Loader2, ArrowRight, UserRound, Ticket, X } from 'lucide-re
 import { useAppStore } from '@/store/appStore';
 import { Markdown } from '@/components/Markdown';
 import { PRIVACY_POLICY_MD } from '@/content/privacyPolicy';
+import { useT } from '@/i18n';
 
 function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
   return (
@@ -15,6 +16,7 @@ function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
 }
 
 export function LoginPage() {
+  const t = useT();
   const login = useAppStore((s) => s.login);
   const register = useAppStore((s) => s.register);
   const navigate = useNavigate();
@@ -31,7 +33,7 @@ export function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mode === 'register' && !privacyAgreed) {
-      setError('请阅读并同意《隐私协议》后再注册。');
+      setError(t('login.errAgree'));
       return;
     }
     setLoading(true);
@@ -46,9 +48,9 @@ export function LoginPage() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (mode === 'register' && msg.includes('403')) {
-        setError('邀请码无效或已被使用。');
+        setError(t('login.errInvite'));
       } else {
-        setError(mode === 'login' ? '邮箱或密码不正确。' : '注册失败，请检查邀请码或换一个邮箱。');
+        setError(mode === 'login' ? t('login.errLogin') : t('login.errRegister'));
       }
     } finally {
       setLoading(false);
@@ -66,27 +68,27 @@ export function LoginPage() {
 
         <div className="ios26-card max-w-md rounded-[24px] p-8">
           <h1 className="text-4xl font-black leading-tight">
-            你的 AI 投资团队，
+            {t('login.heroTitleA')}
             <br />
-            已在办公室就位。
+            {t('login.heroTitleB')}
           </h1>
           <p className="mt-5 text-base leading-relaxed text-neutral-500">
-            11 位 AI 专家从初筛、尽调到投委会决策，全流程协作分析每一个创业项目。上传 BP，看团队为你工作。
+            {t('login.heroDesc')}
           </p>
         </div>
 
         <div className="flex gap-4 text-sm text-neutral-500">
           <div className="ios26-card rounded-[18px] px-4 py-3">
             <div className="text-2xl font-black text-black">11</div>
-            <div>角色化 Agent</div>
+            <div>{t('login.statAgents')}</div>
           </div>
           <div className="ios26-card rounded-[18px] px-4 py-3">
             <div className="text-2xl font-black text-black">6</div>
-            <div>阶段分析流程</div>
+            <div>{t('login.statStages')}</div>
           </div>
           <div className="ios26-card rounded-[18px] px-4 py-3">
             <div className="text-2xl font-black text-black">∞</div>
-            <div>并行项目分析</div>
+            <div>{t('login.statParallel')}</div>
           </div>
         </div>
       </div>
@@ -101,16 +103,16 @@ export function LoginPage() {
           </div>
 
           <h2 className="text-2xl font-black text-black">
-            {mode === 'login' ? '登录工作站' : '创建账户'}
+            {mode === 'login' ? t('login.titleLogin') : t('login.titleRegister')}
           </h2>
           <p className="mt-1.5 text-sm text-neutral-500">
-            {mode === 'login' ? '欢迎回来，继续你的投资分析。' : '加入你的投资机构。'}
+            {mode === 'login' ? t('login.subLogin') : t('login.subRegister')}
           </p>
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-4">
             {mode === 'register' && (
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-neutral-500">显示名称</label>
+                <label className="mb-1.5 block text-xs font-semibold text-neutral-500">{t('login.displayName')}</label>
                 <div className="ios26-input flex items-center rounded-[14px] px-3">
                   <UserRound size={16} className="text-neutral-400" />
                   <input
@@ -118,7 +120,7 @@ export function LoginPage() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="w-full bg-transparent px-2.5 py-3 text-sm font-medium text-neutral-900 outline-none"
-                    placeholder="你的名字"
+                    placeholder={t('login.namePlaceholder')}
                     autoComplete="name"
                     required
                   />
@@ -127,7 +129,7 @@ export function LoginPage() {
             )}
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-neutral-500">工作邮箱</label>
+              <label className="mb-1.5 block text-xs font-semibold text-neutral-500">{t('login.workEmail')}</label>
               <div className="ios26-input flex items-center rounded-[14px] px-3">
                 <Mail size={16} className="text-neutral-400" />
                 <input
@@ -143,7 +145,7 @@ export function LoginPage() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-neutral-500">密码</label>
+              <label className="mb-1.5 block text-xs font-semibold text-neutral-500">{t('login.passwordLabel')}</label>
               <div className="ios26-input flex items-center rounded-[14px] px-3">
                 <Lock size={16} className="text-neutral-400" />
                 <input
@@ -151,7 +153,7 @@ export function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-transparent px-2.5 py-3 text-sm font-medium text-neutral-900 outline-none"
-                  placeholder="请输入密码"
+                  placeholder={t('login.passwordPlaceholder')}
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   required
                 />
@@ -160,7 +162,7 @@ export function LoginPage() {
 
             {mode === 'register' && (
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-neutral-500">内测邀请码</label>
+                <label className="mb-1.5 block text-xs font-semibold text-neutral-500">{t('login.inviteCode')}</label>
                 <div className="ios26-input flex items-center rounded-[14px] px-3">
                   <Ticket size={16} className="text-neutral-400" />
                   <input
@@ -185,13 +187,13 @@ export function LoginPage() {
                   className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 accent-black"
                 />
                 <span>
-                  我已阅读并同意
+                  {t('login.agreePrefix')}
                   <button
                     type="button"
                     onClick={() => setShowPrivacy(true)}
                     className="font-semibold text-black hover:underline"
                   >
-                    《隐私协议》
+                    {t('login.privacy')}
                   </button>
                 </span>
               </label>
@@ -212,7 +214,7 @@ export function LoginPage() {
                 <Loader2 size={18} className="animate-spin" />
               ) : (
                 <>
-                  {mode === 'login' ? '登录' : '注册并进入'}
+                  {mode === 'login' ? t('login.submitLogin') : t('login.submitRegister')}
                   <ArrowRight size={16} strokeWidth={2.5} />
                 </>
               )}
@@ -220,7 +222,7 @@ export function LoginPage() {
           </form>
 
           <p className="mt-6 text-center text-sm text-neutral-500">
-            {mode === 'login' ? '还没有账户？' : '已有账户？'}
+            {mode === 'login' ? t('login.noAccount') : t('login.haveAccount')}
             <button
               onClick={() => {
                 setError('');
@@ -228,7 +230,7 @@ export function LoginPage() {
               }}
               className="ml-1.5 font-semibold text-black hover:underline"
             >
-              {mode === 'login' ? '注册' : '去登录'}
+              {mode === 'login' ? t('login.goRegister') : t('login.goLogin')}
             </button>
           </p>
         </div>
@@ -245,7 +247,7 @@ export function LoginPage() {
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between border-b border-black/5 px-6 py-4">
-            <h3 className="text-lg font-black text-black">隐私协议</h3>
+            <h3 className="text-lg font-black text-black">{t('login.privacyTitle')}</h3>
             <button
               onClick={() => setShowPrivacy(false)}
               className="rounded-full p-1 text-neutral-400 transition-colors hover:bg-black/5 hover:text-black"

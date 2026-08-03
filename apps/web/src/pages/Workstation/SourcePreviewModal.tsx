@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { X, Download, Loader2, FileWarning } from 'lucide-react';
 import type { Source } from '@ainvestor/shared';
 import { client } from '@/services';
+import { useT } from '@/i18n';
 
 /** 浏览器可原生渲染的扩展名 */
 function previewMode(name: string): 'pdf' | 'image' | 'text' | 'none' {
@@ -15,6 +16,7 @@ function previewMode(name: string): 'pdf' | 'image' | 'text' | 'none' {
 }
 
 export function SourcePreviewModal({ source, onClose }: { source: Source; onClose: () => void }) {
+  const t = useT();
   const [url, setUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const mode = previewMode(source.name);
@@ -59,12 +61,12 @@ export function SourcePreviewModal({ source, onClose }: { source: Source; onClos
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => client.downloadSource(source.projectId, source.id, source.name)}
-              title="下载原文件"
+              title={t('preview.downloadOriginal')}
               className="ios26-chip flex items-center gap-1 rounded-[10px] px-2 py-1.5 text-[11px] font-bold"
             >
-              <Download size={13} /> 下载
+              <Download size={13} /> {t('common.download')}
             </button>
-            <button onClick={onClose} className="ios26-icon-button rounded-[10px] p-1.5" title="关闭">
+            <button onClick={onClose} className="ios26-icon-button rounded-[10px] p-1.5" title={t('preview.close')}>
               <X size={16} />
             </button>
           </div>
@@ -74,18 +76,18 @@ export function SourcePreviewModal({ source, onClose }: { source: Source; onClos
           {loading ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-neutral-400">
               <Loader2 size={24} className="animate-spin" />
-              <p className="text-sm">加载预览…</p>
+              <p className="text-sm">{t('preview.loading')}</p>
             </div>
           ) : mode === 'none' || !url ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-neutral-400">
               <FileWarning size={28} />
-              <p className="text-sm font-semibold">该格式无法在浏览器内预览</p>
-              <p className="text-xs">请下载后用本地应用查看。</p>
+              <p className="text-sm font-semibold">{t('preview.unsupported')}</p>
+              <p className="text-xs">{t('preview.unsupportedHint')}</p>
               <button
                 onClick={() => client.downloadSource(source.projectId, source.id, source.name)}
                 className="ios26-primary mt-2 flex items-center gap-1.5 rounded-[11px] px-3 py-1.5 text-xs font-bold"
               >
-                <Download size={13} /> 下载原文件
+                <Download size={13} /> {t('preview.downloadOriginal')}
               </button>
             </div>
           ) : mode === 'image' ? (

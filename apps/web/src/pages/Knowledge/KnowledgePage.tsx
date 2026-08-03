@@ -5,6 +5,7 @@ import { client } from '@/services';
 import type { KbData, KbNote } from '@/services/client';
 import { Markdown } from '@/components/Markdown';
 import { useUiStore } from '@/store/uiStore';
+import { useT } from '@/i18n';
 
 const KbGraph = lazy(() => import('./KbGraph'));
 
@@ -21,6 +22,7 @@ const AGENT_ID_MAP: Record<string, string> = {
 };
 
 export function KnowledgePage() {
+  const t = useT();
   const dark = useUiStore((s) => s.theme === 'dark');
   const [data, setData] = useState<KbData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -36,7 +38,7 @@ export function KnowledgePage() {
     client
       .getKnowledgeBase()
       .then((d) => alive && setData(d))
-      .catch(() => alive && setError('知识库加载失败'))
+      .catch(() => alive && setError(t('kb.loadFailed')))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, []);
@@ -60,7 +62,7 @@ export function KnowledgePage() {
   );
 
   if (loading) return <Centered><Loader2 className="animate-spin" /></Centered>;
-  if (error || !data) return <Centered><span className="text-sm text-neutral-400">{error || '暂无数据'}</span></Centered>;
+  if (error || !data) return <Centered><span className="text-sm text-neutral-400">{error || t('kb.noData')}</span></Centered>;
 
   return (
     <div className="mx-auto flex h-full max-w-6xl gap-3 px-5 py-4">
@@ -69,19 +71,19 @@ export function KnowledgePage() {
         <div className="border-b border-black/5 px-3 py-3 dark:border-white/10">
           <div className="mb-2 flex items-center gap-2">
             <BookOpen size={16} className="text-[var(--ios26-text)]" />
-            <span className="text-[15px] font-black text-[var(--ios26-text)]">投研知识库</span>
+            <span className="text-[15px] font-black text-[var(--ios26-text)]">{t('kb.title')}</span>
           </div>
           <div className="ios26-input flex items-center rounded-[10px] px-2.5">
             <Search size={14} className="text-neutral-400" />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="搜索方法论 / 机构 / 人物"
+              placeholder={t('kb.searchPlaceholder')}
               className="w-full bg-transparent px-2 py-1.5 text-xs font-medium outline-none placeholder:text-neutral-400"
             />
           </div>
           <div className="mt-2 flex flex-wrap gap-1">
-            <CatChip active={cat === 'all'} onClick={() => setCat('all')} label="全部" count={data.notes.length} />
+            <CatChip active={cat === 'all'} onClick={() => setCat('all')} label={t('kb.all')} count={data.notes.length} />
             {data.categories.map((c) => (
               <CatChip key={c.key} active={cat === c.key} onClick={() => setCat(c.key)} label={c.label} count={c.count} />
             ))}
@@ -103,7 +105,7 @@ export function KnowledgePage() {
               </div>
             </button>
           ))}
-          {listNotes.length === 0 && <div className="py-8 text-center text-xs text-neutral-400">无匹配结果</div>}
+          {listNotes.length === 0 && <div className="py-8 text-center text-xs text-neutral-400">{t('kb.noMatch')}</div>}
         </div>
       </div>
 
@@ -112,17 +114,17 @@ export function KnowledgePage() {
         {/* 头：切换 + 提示 */}
         <div className="flex items-center gap-3 border-b border-black/5 px-4 py-2 dark:border-white/10">
           <div className="ios26-segment flex gap-0.5 rounded-[10px] p-0.5">
-            <SegBtn active={view === 'graph'} onClick={() => setView('graph')} icon={Share2} label="图谱" />
-            <SegBtn active={view === 'reader'} onClick={() => setView('reader')} icon={List} label="阅读" />
+            <SegBtn active={view === 'graph'} onClick={() => setView('graph')} icon={Share2} label={t('kb.graph')} />
+            <SegBtn active={view === 'reader'} onClick={() => setView('reader')} icon={List} label={t('kb.reader')} />
           </div>
           {view === 'graph' && (
             <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-neutral-500">
               <input type="checkbox" checked={showSources} onChange={(e) => setShowSources(e.target.checked)} />
-              含来源
+              {t('kb.includeSources')}
             </label>
           )}
           <div className={`flex items-center gap-1.5 text-[11px] text-neutral-400 ${view === 'graph' ? '' : 'ml-auto'}`}>
-            <Info size={12} /> 团队方法论储备 · 暂未接入报告生成
+            <Info size={12} /> {t('kb.hint')}
           </div>
         </div>
 
@@ -141,7 +143,7 @@ export function KnowledgePage() {
               <div className="prose-sm mt-4"><Markdown content={sel.body} /></div>
             </div>
           ) : (
-            <Centered><span className="text-sm text-neutral-400">在图谱或左侧列表中选择一篇查看</span></Centered>
+            <Centered><span className="text-sm text-neutral-400">{t('kb.selectPrompt')}</span></Centered>
           )}
         </div>
       </div>

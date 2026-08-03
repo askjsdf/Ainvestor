@@ -10,6 +10,7 @@ import { FloorPlan } from '@/office/FloorPlan';
 import { useOfficeStore, type SyncItem } from '@/office/officeStore';
 import type { AgentVisualStatus, AgentZone } from '@/office/types';
 import type { DeskZone } from '@ainvestor/shared';
+import { useT } from '@/i18n';
 
 const STATUS_MAP: Record<AgentRuntimeStatus, AgentVisualStatus> = {
   idle: 'idle',
@@ -41,6 +42,7 @@ interface Props {
 }
 
 export function OfficeView({ onOpenConversation }: Props) {
+  const t = useT();
   const runtimes = useWorkstationStore((s) => s.agentRuntimes);
   const run = useWorkstationStore((s) => s.run);
   const setFocusedAgent = useWorkstationStore((s) => s.setFocusedAgent);
@@ -59,9 +61,9 @@ export function OfficeView({ onOpenConversation }: Props) {
       const active = rt && rt.status !== 'idle' && rt.status !== 'done';
       return {
         id: meta.id,
-        name: meta.nickname,
+        name: t('agent.' + meta.id),
         status,
-        toolName: rt?.status === 'tool_calling' ? (rt.latestOutput?.slice(0, 8) || '工具') : null,
+        toolName: rt?.status === 'tool_calling' ? (rt.latestOutput?.slice(0, 8) || t('office.tool')) : null,
         bubbleText: active ? rt.latestOutput : null,
         homeZone: ZONE_MAP[meta.zone],
         inMeeting: meetingSet.has(meta.id) || rt?.status === 'meeting',

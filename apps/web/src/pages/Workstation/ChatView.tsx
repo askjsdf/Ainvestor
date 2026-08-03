@@ -7,6 +7,7 @@ import { AgentWorkCard } from './AgentWorkCard';
 import { ResearchInlineCard, DueDiligenceInlineCard } from './ResearchModal';
 import { agentAvatar, userAvatar } from '@/lib/avatar';
 import { Markdown } from '@/components/Markdown';
+import { useT } from '@/i18n';
 
 interface MessageBubbleProps {
   msg: ChatMessage;
@@ -14,9 +15,8 @@ interface MessageBubbleProps {
   tag?: string;
 }
 
-const stripEnglishRole = (value: string) => value.split('（')[0];
-
 export function MessageBubble({ msg, tag }: MessageBubbleProps) {
+  const t = useT();
   const user = useAppStore((s) => s.user);
   if (msg.authorType === 'user') {
     return (
@@ -26,7 +26,7 @@ export function MessageBubble({ msg, tag }: MessageBubbleProps) {
         </div>
         <img
           src={userAvatar(user?.avatar)}
-          alt={user?.name ?? '我'}
+          alt={user?.name ?? t('chat.me')}
           className="mt-0.5 h-7 w-7 flex-shrink-0 rounded-[10px] object-cover ring-1 ring-black/5"
         />
       </div>
@@ -59,10 +59,10 @@ export function MessageBubble({ msg, tag }: MessageBubbleProps) {
         {agent && (
           <div className="mb-1 flex items-center gap-1.5">
             <span className="text-xs font-bold text-neutral-700 dark:text-neutral-200">
-              {agent.nickname}
+              {t('agent.' + msg.agentId)}
             </span>
             <span className="inline-flex items-center rounded-[9px] border border-black/10 px-2 py-0.5 text-[10px] font-medium text-neutral-500">
-              {stripEnglishRole(agent.roleCh)}
+              {t('agent.' + msg.agentId)}
             </span>
             {tag && (
               <span className="inline-flex items-center rounded-[8px] bg-black/[0.06] px-1.5 py-0.5 text-[9px] font-bold text-neutral-500 dark:bg-white/10 dark:text-neutral-300">
@@ -93,6 +93,7 @@ type ChatItem =
   | { kind: 'card'; id: string; sortKey: string; card: AgentCard };
 
 export function ChatView({ onOpenReport }: Props) {
+  const t = useT();
   const teamChat = useWorkstationStore((s) => s.teamChat);
   const agentCards = useWorkstationStore((s) => s.agentCards);
   const projectId = useWorkstationStore((s) => s.projectId);
@@ -133,8 +134,8 @@ export function ChatView({ onOpenReport }: Props) {
         {items.length === 0 && !researchActive && !ddActive ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-neutral-400">
             <Sparkles size={28} className="mb-3 text-neutral-300" />
-            <p className="text-sm font-medium">投资团队已就位</p>
-            <p className="mt-1 max-w-xs text-xs">点击右侧固定流程开始标准分析，或在下方对话框告诉投资总监你的分析重点。</p>
+            <p className="text-sm font-medium">{t('chat.teamReady')}</p>
+            <p className="mt-1 max-w-xs text-xs">{t('chat.teamReadyHint')}</p>
           </div>
         ) : (
           <>

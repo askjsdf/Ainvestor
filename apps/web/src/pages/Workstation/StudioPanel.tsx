@@ -22,7 +22,6 @@ import {
   normalizeStageId,
   stageIndex,
   nextStageId,
-  stageTitle,
   isDeepResearchStage,
   type AgentId,
   type AgentRuntimeStatus,
@@ -32,6 +31,7 @@ import {
 import { useWorkstationStore } from '@/store/workstationStore';
 import { client } from '@/services';
 import { useState } from 'react';
+import { useT } from '@/i18n';
 
 type StageStatus = 'done' | 'running' | 'ready' | 'idle' | 'locked';
 
@@ -43,6 +43,8 @@ interface Props {
 }
 
 export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props) {
+  const t = useT();
+  const sTitle = (id: string) => t('stage.' + normalizeStageId(id));
   const project = useWorkstationStore((s) => s.project);
   const run = useWorkstationStore((s) => s.run);
   const reports = useWorkstationStore((s) => s.reports);
@@ -121,7 +123,8 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
 
   const curStatus = stageStatus(curIdx, currentStage);
   const next = nextStageId(currentStage);
-  const curTitle = stageTitle(currentStage);
+  const curTitle = sTitle(currentStage);
+  const ddRunSub = ddRunningIdx >= 0 ? ' · ' + t('ddsub.' + DUE_DILIGENCE_SUBSTEPS[ddRunningIdx].id) : '';
 
   type Primary = { label: string; icon: typeof Play; onClick?: () => void; disabled: boolean; spin?: boolean };
 
@@ -129,33 +132,33 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
   let primary: Primary;
   if (autoPipeline) {
     // 一键全流程：主按钮显示自动推进态（禁用），停止在第二行
-    primary = { label: '自动全流程进行中…', icon: Loader2, disabled: true, spin: true };
+    primary = { label: t('studio.autoRunning'), icon: Loader2, disabled: true, spin: true };
   } else if (isDueDiligenceStage(currentStage)) {
     // 尽调合并阶段的专属子态
     primary =
       dd.phase === 'plan'
-        ? { label: '研究计划待确认（见对话区）', icon: Loader2, disabled: true }
+        ? { label: t('studio.planPending'), icon: Loader2, disabled: true }
         : ddBusy
           ? {
-              label: `尽调进行中… (${ddDone}/${ddTotal}${ddRunningIdx >= 0 ? ' · ' + DUE_DILIGENCE_SUBSTEPS[ddRunningIdx].title : ''})`,
+              label: t('studio.ddRunningBtn', { done: ddDone, total: ddTotal, sub: ddRunSub }),
               icon: Loader2,
               disabled: true,
               spin: true,
             }
           : ddDone >= ddTotal
             ? next
-              ? { label: `进入下一步：${stageTitle(next)}`, icon: ArrowRight, disabled: false, onClick: () => void advanceStage() }
-              : { label: '全流程已完成', icon: Check, disabled: true }
-            : { label: '开始深度尽调', icon: Play, disabled: false, onClick: () => void startDueDiligence() };
+              ? { label: t('studio.nextStep', { title: sTitle(next) }), icon: ArrowRight, disabled: false, onClick: () => void advanceStage() }
+              : { label: t('studio.allDone'), icon: Check, disabled: true }
+            : { label: t('studio.startDD'), icon: Play, disabled: false, onClick: () => void startDueDiligence() };
   } else {
     primary =
       curStatus === 'running'
-        ? { label: `${curTitle}进行中…`, icon: Loader2, disabled: true, spin: true }
+        ? { label: t('studio.stageRunning', { title: curTitle }), icon: Loader2, disabled: true, spin: true }
         : curStatus === 'idle'
-          ? { label: `开始${curTitle}`, icon: Play, disabled: false, onClick: () => runStage(currentStage) }
+          ? { label: t('studio.startStage', { title: curTitle }), icon: Play, disabled: false, onClick: () => runStage(currentStage) }
           : next // ready 且有下一步
-            ? { label: `进入下一步：${stageTitle(next)}`, icon: ArrowRight, disabled: false, onClick: () => void advanceStage() }
-            : { label: '全流程已完成', icon: Check, disabled: true };
+            ? { label: t('studio.nextStep', { title: sTitle(next) }), icon: ArrowRight, disabled: false, onClick: () => void advanceStage() }
+            : { label: t('studio.allDone'), icon: Check, disabled: true };
   }
 
   // 一键全流程按钮：非最后阶段、且未在自动跑时可用
@@ -166,12 +169,12 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
     if (autoPipeline) return; // 自动全流程中不允许手动操作
     if (st === 'locked' || st === 'running') return;
     if (st === 'done') {
-      setStageAction({ id, title: stageTitle(id) }); // 已完成步骤 → 弹 A/B 选择
+      setStageAction({ id, title: sTitle(id) }); // 已完成步骤 → 弹 A/B 选择
       return;
     }
     // 当前阶段：idle=开始；ready=重做（二次确认）
     if (st === 'idle') runStage(id);
-    else if (st === 'ready' && confirm(`重做「${stageTitle(id)}」阶段？将基于最新资料重新生成。`)) runStage(id);
+    else if (st === 'ready' && confirm(t('studio.redoConfirm', { title: sTitle(id) }))) runStage(id);
   };
   // A：回退到该步骤并重新分析（走计划卡，后续步骤重新锁定）
   const doReanalyze = async (id: string) => {
@@ -199,7 +202,7 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
               tab === 'flow' ? 'ios26-segment-active' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
             }`}
           >
-            固定流程
+            {t('studio.tabFlow')}
           </button>
           <button
             onClick={() => setTab('outputs')}
@@ -207,15 +210,15 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
               tab === 'outputs' ? 'ios26-segment-active' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
             }`}
           >
-            产出物{outputCount > 0 ? ` (${outputCount})` : ''}
+            {t('studio.tabOutputs')}{outputCount > 0 ? ` (${outputCount})` : ''}
           </button>
         </div>
         {onCollapse && (
           <button
             type="button"
             onClick={onCollapse}
-            title="收起右侧栏"
-            aria-label="收起右侧栏"
+            title={t('studio.collapseRight')}
+            aria-label={t('studio.collapseRight')}
             className="ios26-icon-button rounded-[11px] p-1.5"
           >
             <PanelRightClose size={14} />
@@ -229,25 +232,25 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
       <div className="flex-1 overflow-y-auto custom-scrollbar px-3 py-3">
         <div className="space-y-0">
           {PIPELINE_STAGE_IDS.map((id, index) => {
-            const sTitle = stageTitle(id);
+            const rowTitle = sTitle(id);
             const st = stageStatus(index, id);
             const isActive = index === curIdx;
             const stepNumber = String(index + 1).padStart(2, '0');
             const title =
               st === 'done'
-                ? `${sTitle}（已完成，点击可回到此阶段）`
+                ? t('studio.rowDone', { title: rowTitle })
                 : st === 'locked'
-                  ? `${sTitle}（完成当前阶段后解锁）`
+                  ? t('studio.rowLocked', { title: rowTitle })
                   : st === 'ready'
-                    ? `${sTitle}（点击可重做本阶段）`
-                    : sTitle;
+                    ? t('studio.rowReady', { title: rowTitle })
+                    : rowTitle;
             const ddSubtitle = ddBusy
-              ? `进行中 ${ddDone}/${ddTotal}${ddRunningIdx >= 0 ? ' · ' + DUE_DILIGENCE_SUBSTEPS[ddRunningIdx].title : ''}`
+              ? t('studio.ddProgress', { done: ddDone, total: ddTotal, sub: ddRunSub })
               : dd.phase === 'plan'
-                ? '研究计划待确认'
+                ? t('studio.ddPlanPending')
                 : ddDone >= ddTotal
-                  ? '5 份已出稿 · 可进入下一步'
-                  : '待开始（5 位专家）';
+                  ? t('studio.ddAllDone')
+                  : t('studio.ddWaiting');
             return (
               <div key={id}>
               <button
@@ -283,11 +286,11 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] font-bold leading-tight text-[var(--ios26-text)]">{sTitle}</span>
+                  <span className="block truncate text-[12px] font-bold leading-tight text-[var(--ios26-text)]">{rowTitle}</span>
                   <p className="mt-0.5 truncate text-[10px] leading-4 text-neutral-500 dark:text-neutral-300/90">
                     {isDueDiligenceStage(id) && isActive
                       ? ddSubtitle
-                      : st === 'running' ? '深度调研中…' : st === 'done' ? '已完成' : isActive && st === 'ready' ? '已出稿 · 可改或进入下一步' : isActive && st === 'idle' ? '待开始' : st === 'locked' ? '待解锁' : ''}
+                      : st === 'running' ? t('studio.subResearching') : st === 'done' ? t('studio.done') : isActive && st === 'ready' ? t('studio.subReady') : isActive && st === 'idle' ? t('studio.subIdle') : st === 'locked' ? t('studio.subLocked') : ''}
                   </p>
                 </div>
                 {isActive && st === 'ready' && !isDueDiligenceStage(id) && (
@@ -307,10 +310,10 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
                         key={sub.id}
                         onClick={() => {
                           if (autoPipeline || sst !== 'done') return;
-                          if (confirm(`单独重做「${sub.title}」？将基于最新资料重新生成（旧版本保留）。`)) void redoDueDiligenceExpert(sub.agentId);
+                          if (confirm(t('studio.subRedoConfirm', { title: t('ddsub.' + sub.id) }))) void redoDueDiligenceExpert(sub.agentId);
                         }}
                         disabled={autoPipeline || sst !== 'done'}
-                        title={sst === 'done' ? `${sub.title}（已完成，点击可单独重做）` : sub.title}
+                        title={sst === 'done' ? t('studio.subRedoTitle', { title: t('ddsub.' + sub.id) }) : t('ddsub.' + sub.id)}
                         className="group flex w-full items-center gap-2 py-1.5 pl-1 pr-2 text-left disabled:cursor-default"
                       >
                         <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center">
@@ -323,10 +326,10 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
                           )}
                         </span>
                         <span className={`flex-1 truncate text-[11px] font-semibold ${sst === 'idle' ? 'text-neutral-400 dark:text-neutral-500' : 'text-[var(--ios26-text)]'}`}>
-                          {sub.title}
+                          {t('ddsub.' + sub.id)}
                         </span>
                         <span className="text-[9px] text-neutral-400">
-                          {sst === 'running' ? '进行中' : sst === 'done' ? '已完成' : '等待'}
+                          {sst === 'running' ? t('studio.subRunning') : sst === 'done' ? t('studio.done') : t('studio.subWait')}
                         </span>
                         {sst === 'done' && !autoPipeline && (
                           <RotateCcw size={11} className="text-neutral-400 opacity-0 transition-opacity group-hover:opacity-100" />
@@ -361,25 +364,25 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
             onClick={() => void stopFullPipeline()}
             className="ios26-chip flex h-8 w-full items-center justify-center gap-1.5 rounded-[12px] text-[12px] font-bold text-red-600 dark:text-red-400"
           >
-            <Square size={12} /> 停止全流程（当前阶段跑完后停下）
+            <Square size={12} /> {t('studio.stopFull')}
           </button>
         ) : busy ? (
           <button
             onClick={() => void stopRun()}
-            title="中断当前分析并释放，可随后重试——不必废弃项目"
+            title={t('studio.stopRunTitle')}
             className="ios26-chip flex h-8 w-full items-center justify-center gap-1.5 rounded-[12px] text-[12px] font-bold text-red-600 dark:text-red-400"
           >
-            <Square size={12} /> 停止本阶段（卡住时点这里，可重试）
+            <Square size={12} /> {t('studio.stopStage')}
           </button>
         ) : (
           showFullPipeline && (
             <button
               onClick={() => {
-                if (confirm('一键全流程：从当前阶段起自动跑到投资待办事项（各阶段不再逐个弹计划卡）。确定？')) void startFullPipeline();
+                if (confirm(t('studio.fullConfirm'))) void startFullPipeline();
               }}
               className="ios26-chip flex h-8 w-full items-center justify-center gap-1.5 rounded-[12px] text-[12px] font-bold"
             >
-              <Zap size={12} /> 一键全流程（从当前阶段起）
+              <Zap size={12} /> {t('studio.fullBtn')}
             </button>
           )
         )}
@@ -391,14 +394,14 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
       {tab === 'outputs' && (
       <div className="flex-1 overflow-y-auto custom-scrollbar px-4 py-3">
         <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-[17px] font-black leading-6 text-[var(--ios26-text)]">产出物</h3>
+          <h3 className="text-[17px] font-black leading-6 text-[var(--ios26-text)]">{t('studio.outputsTitle')}</h3>
           {reports.some((r) => r.status === 'ready') && projectId && (
             <div className="relative">
               <button
                 onClick={() => setExpOpen((v) => !v)}
                 className="ios26-chip flex items-center gap-1 rounded-[10px] px-2 py-1 text-[11px] font-bold"
               >
-                <Download size={12} /> 导出整套 ▾
+                <Download size={12} /> {t('studio.exportAll')}
               </button>
               {expOpen && (
                 <div className="ios26-menu absolute right-0 top-8 z-50 w-28 overflow-hidden rounded-[12px] py-1">
@@ -408,7 +411,7 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
                       onClick={() => { setExpOpen(false); void client.exportBundle(projectId, f); }}
                       className="flex w-full px-3 py-2 text-left text-xs font-semibold text-[var(--ios26-text)] hover:bg-black/[0.05] dark:hover:bg-white/10"
                     >
-                      {f === 'word' ? '导出 Word' : f === 'pdf' ? '导出 PDF' : '导出 PPT'}
+                      {f === 'word' ? t('studio.exportWord') : f === 'pdf' ? t('studio.exportPdf') : t('studio.exportPpt')}
                     </button>
                   ))}
                 </div>
@@ -425,9 +428,9 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
           ))}
           {reports.length === 0 && deliverables.length === 0 && (
             <div className="ios26-card-subtle rounded-[14px] border-dashed py-8 text-center text-xs text-neutral-400">
-              暂无产出
+              {t('studio.noOutputs')}
               <br />
-              点击「固定流程」开始，或与投资总监对话
+              {t('studio.noOutputsHint')}
             </div>
           )}
         </div>
@@ -441,27 +444,27 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
           onClick={() => setStageAction(null)}
         >
           <div className="ios26-card w-full max-w-sm rounded-[22px] p-5" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-base font-black text-[var(--ios26-text)]">「{stageAction.title}」已完成</h3>
-            <p className="mt-1 text-xs text-[var(--ios26-muted)]">你想怎么处理这一步？</p>
+            <h3 className="text-base font-black text-[var(--ios26-text)]">{t('studio.stageActionTitle', { title: stageAction.title })}</h3>
+            <p className="mt-1 text-xs text-[var(--ios26-muted)]">{t('studio.stageActionSub')}</p>
             <div className="mt-4 space-y-2.5">
               <button
                 onClick={() => void doReanalyze(stageAction.id)}
                 className="w-full rounded-[14px] border border-black/10 p-3 text-left transition-colors hover:bg-black/[0.03] dark:border-white/12 dark:hover:bg-white/[0.04]"
               >
-                <div className="text-sm font-bold text-[var(--ios26-text)]">回退到此步骤，重新分析</div>
-                <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--ios26-muted)]">游标回到这一步，其后步骤将重新锁定（已产出内容保留为历史版本）。适合从这里重来。</div>
+                <div className="text-sm font-bold text-[var(--ios26-text)]">{t('studio.optAReanalyze')}</div>
+                <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--ios26-muted)]">{t('studio.optADesc')}</div>
               </button>
               <button
                 onClick={() => doRegenerate(stageAction.id)}
                 className="w-full rounded-[14px] border border-black/10 p-3 text-left transition-colors hover:bg-black/[0.03] dark:border-white/12 dark:hover:bg-white/[0.04]"
               >
-                <div className="text-sm font-bold text-[var(--ios26-text)]">仅重新生成本步骤报告</div>
-                <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--ios26-muted)]">就地重跑、产出新版本（旧版本在报告页版本下拉保留），游标与后续步骤不变。<span className="text-[var(--ios26-text)]">后续步骤不会自动更新</span>，需要时请手动重做。</div>
+                <div className="text-sm font-bold text-[var(--ios26-text)]">{t('studio.optBRegen')}</div>
+                <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--ios26-muted)]">{t('studio.optBDesc1')}<span className="text-[var(--ios26-text)]">{t('studio.optBEmphasis')}</span>{t('studio.optBDesc2')}</div>
               </button>
             </div>
             <div className="mt-3 flex justify-end">
               <button onClick={() => setStageAction(null)} className="ios26-chip rounded-[11px] px-3 py-1.5 text-xs font-bold text-neutral-500 hover:bg-black/5">
-                取消
+                {t('common.cancel')}
               </button>
             </div>
           </div>
@@ -472,6 +475,7 @@ export function StudioPanel({ onOpenReport, onCollapse, onOpenOverview }: Props)
 }
 
 function ReportRow({ report, onOpen }: { report: Report; onOpen: () => void }) {
+  const t = useT();
   const streaming = report.status === 'streaming';
   return (
       <button
@@ -491,21 +495,21 @@ function ReportRow({ report, onOpen }: { report: Report; onOpen: () => void }) {
                   ? 'bg-black text-white dark:bg-white dark:text-black'
                   : 'bg-neutral-200 text-neutral-500 dark:bg-white/10 dark:text-neutral-300'
               }`}
-              title={report.isLatest ? '最新版本' : '历史版本'}
+              title={report.isLatest ? t('studio.latestVer') : t('studio.histVer')}
             >
-              v{report.version}{report.isLatest ? ' · 最新' : ''}
+              v{report.version}{report.isLatest ? t('studio.latestSuffix') : ''}
             </span>
           )}
         </div>
         <p className="flex items-center gap-1 text-[10px] text-neutral-400 dark:text-neutral-300">
           {streaming ? (
             <>
-              <Loader2 size={9} className="animate-spin" /> 撰写中
+              <Loader2 size={9} className="animate-spin" /> {t('studio.writing')}
             </>
           ) : report.totalScore != null ? (
-            `综合 ${report.totalScore} 分`
+            t('studio.scoreLabel', { score: report.totalScore })
           ) : (
-            '已完成'
+            t('studio.done')
           )}
         </p>
       </div>
@@ -515,6 +519,7 @@ function ReportRow({ report, onOpen }: { report: Report; onOpen: () => void }) {
 }
 
 function DeliverableRow({ deliverable }: { deliverable: Deliverable }) {
+  const t = useT();
   const generating = deliverable.status === 'generating';
   return (
     <div className="flex items-center gap-2.5 border-b border-black/8 px-2.5 py-2.5 last:border-b-0 dark:border-white/12">
@@ -524,7 +529,7 @@ function DeliverableRow({ deliverable }: { deliverable: Deliverable }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs font-bold text-[var(--ios26-text)]">{deliverable.name}</p>
         <p className="text-[10px] text-neutral-400 dark:text-neutral-300">
-          {generating ? `生成中 ${deliverable.progress}%` : deliverable.updatedAt}
+          {generating ? t('studio.generating', { progress: deliverable.progress }) : deliverable.updatedAt}
         </p>
       </div>
       {generating ? (
@@ -532,7 +537,7 @@ function DeliverableRow({ deliverable }: { deliverable: Deliverable }) {
       ) : (
         <button
           onClick={() => client.downloadDeliverable(deliverable.projectId, deliverable.id, deliverable.name)}
-          title="下载"
+          title={t('common.download')}
           className="text-neutral-300 hover:text-black dark:text-neutral-300 dark:hover:text-white"
         >
           <Download size={14} />

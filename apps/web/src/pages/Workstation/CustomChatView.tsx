@@ -11,8 +11,10 @@ import { useWorkstationStore } from '@/store/workstationStore';
 import { agentAvatar } from '@/lib/avatar';
 import { MessageBubble } from './ChatView';
 import { ResearchInlineCard } from './ResearchModal';
+import { useT } from '@/i18n';
 
 export function CustomChatView({ convId }: { convId: string }) {
+  const t = useT();
   const conv = useWorkstationStore((s) => s.customConversations.find((c) => c.id === convId));
   const messages = useWorkstationStore((s) => s.customChats[convId]);
   const deleteConversation = useWorkstationStore((s) => s.deleteConversation);
@@ -33,7 +35,10 @@ export function CustomChatView({ convId }: { convId: string }) {
   }, [items.length, researchBelongsHere, researchThinkingLen]);
 
   if (!conv) return null;
-  const title = conv.title?.trim() || members.map((m) => AGENTS[m]?.nickname).filter(Boolean).join('、') || '群聊';
+  const title =
+    conv.title?.trim() ||
+    members.map((m) => (AGENTS[m] ? t('agent.' + m) : undefined)).filter(Boolean).join(t('chat.nameSep')) ||
+    t('chat.groupChat');
 
   return (
     <div className="flex h-full flex-col">
@@ -49,21 +54,21 @@ export function CustomChatView({ convId }: { convId: string }) {
               {members.slice(0, 6).map((m) => {
                 const a = AGENTS[m];
                 return a ? (
-                  <img key={m} src={agentAvatar(a.avatarSeed)} title={a.nickname} className="h-4 w-4 rounded-full object-contain ring-1 ring-white dark:ring-neutral-800" />
+                  <img key={m} src={agentAvatar(a.avatarSeed)} title={t('agent.' + m)} className="h-4 w-4 rounded-full object-contain ring-1 ring-white dark:ring-neutral-800" />
                 ) : null;
               })}
             </span>
-            <span className="text-[11px] text-[var(--ios26-muted)]">{members.length} 位专家</span>
+            <span className="text-[11px] text-[var(--ios26-muted)]">{t('chat.expertCount', { n: members.length })}</span>
           </div>
         </div>
         {confirmDel ? (
           <div className="flex items-center gap-1.5 text-[11px]">
-            <span className="text-[var(--ios26-muted)]">删除？</span>
-            <button onClick={() => void deleteConversation(convId)} className="rounded-[8px] bg-red-500 px-2 py-1 font-bold text-white">确认</button>
-            <button onClick={() => setConfirmDel(false)} className="ios26-chip rounded-[8px] px-2 py-1 font-medium text-neutral-500">取消</button>
+            <span className="text-[var(--ios26-muted)]">{t('chat.deleteConfirm')}</span>
+            <button onClick={() => void deleteConversation(convId)} className="rounded-[8px] bg-red-500 px-2 py-1 font-bold text-white">{t('common.confirm')}</button>
+            <button onClick={() => setConfirmDel(false)} className="ios26-chip rounded-[8px] px-2 py-1 font-medium text-neutral-500">{t('common.cancel')}</button>
           </div>
         ) : (
-          <button onClick={() => setConfirmDel(true)} title="删除此对话" className="ios26-icon-button rounded-[9px] p-1.5 text-neutral-400 hover:text-red-500">
+          <button onClick={() => setConfirmDel(true)} title={t('chat.deleteThis')} className="ios26-icon-button rounded-[9px] p-1.5 text-neutral-400 hover:text-red-500">
             <Trash2 size={15} />
           </button>
         )}
@@ -75,7 +80,7 @@ export function CustomChatView({ convId }: { convId: string }) {
           <div className="flex h-full flex-col items-center justify-center text-center text-neutral-400">
             <MessagesSquare size={24} className="mb-2 text-neutral-300 dark:text-neutral-600" />
             <p className="text-sm font-medium">{title}</p>
-            <p className="mt-1 max-w-xs text-xs">在下方发言即可；不 @ 时全体成员依次作答，@ 某位则仅他回应。专家也可在此产出报告。</p>
+            <p className="mt-1 max-w-xs text-xs">{t('chat.groupHint')}</p>
           </div>
         ) : (
           <>

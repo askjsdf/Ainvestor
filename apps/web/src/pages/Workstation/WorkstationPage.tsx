@@ -15,6 +15,7 @@ import {
 import type { Report } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
 import { useUiStore } from '@/store/uiStore';
+import { useT } from '@/i18n';
 import { track } from '@/lib/track';
 import { SourcesPanel } from './SourcesPanel';
 import { AnalysisStage } from './AnalysisStage';
@@ -23,6 +24,7 @@ import { StudioPanel } from './StudioPanel';
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 export function WorkstationPage() {
+  const t = useT();
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
   const enter = useWorkstationStore((s) => s.enter);
@@ -153,7 +155,7 @@ export function WorkstationPage() {
               }`}
             >
               <LayoutDashboard size={14} />
-              总览
+              {t('ws.tabOverview')}
             </button>
             <button
               onClick={() => changeMode('chat')}
@@ -164,7 +166,7 @@ export function WorkstationPage() {
               }`}
             >
               <MessagesSquare size={14} />
-              聊天
+              {t('ws.tabChat')}
             </button>
             <button
               onClick={() => changeMode('office')}
@@ -175,7 +177,7 @@ export function WorkstationPage() {
               }`}
             >
               <Building2 size={14} />
-              办公室
+              {t('ws.tabOffice')}
             </button>
           </div>
         </div>
@@ -183,18 +185,18 @@ export function WorkstationPage() {
         <div className="flex items-center gap-2">
           {running ? (
             <span className="ios26-chip flex items-center gap-1.5 rounded-[12px] px-2.5 py-1 text-[11px] font-bold text-neutral-900">
-              <Loader2 size={11} className="animate-spin" /> 分析进行中
+              <Loader2 size={11} className="animate-spin" /> {t('ws.running')}
             </span>
           ) : (
             <span className="ios26-chip flex items-center gap-1.5 rounded-[12px] px-2.5 py-1 text-[11px] font-bold text-neutral-900">
-              <Circle size={8} className="fill-green-500 text-green-500" /> 团队就绪
+              <Circle size={8} className="fill-green-500 text-green-500" /> {t('ws.ready')}
             </span>
           )}
           <div className="ml-1 flex items-center gap-1 border-l border-black/10 pl-2">
             <button
               type="button"
-              title={theme === 'dark' ? '切换亮色模式' : '切换暗色模式'}
-              aria-label={theme === 'dark' ? '切换亮色模式' : '切换暗色模式'}
+              title={theme === 'dark' ? t('topbar.toLight') : t('topbar.toDark')}
+              aria-label={theme === 'dark' ? t('topbar.toLight') : t('topbar.toDark')}
               aria-pressed={theme === 'dark'}
               onClick={toggleTheme}
               className="ios26-icon-button rounded-[11px] p-1.5"
@@ -212,8 +214,8 @@ export function WorkstationPage() {
             <button
               type="button"
               onClick={() => setLeftCollapsed(false)}
-              title="展开左侧栏"
-              aria-label="展开左侧栏"
+              title={t('ws.expandLeft')}
+              aria-label={t('ws.expandLeft')}
               className="ios26-sidebar flex h-10 w-10 items-center justify-center rounded-[14px] text-neutral-500 transition-colors hover:text-black"
             >
               <PanelLeftOpen size={18} />
@@ -231,8 +233,8 @@ export function WorkstationPage() {
             <button
               type="button"
               onMouseDown={(event) => startSidebarResize('left', event)}
-              title="拖动调整左侧栏宽度"
-              aria-label="拖动调整左侧栏宽度"
+              title={t('ws.dragLeft')}
+              aria-label={t('ws.dragLeft')}
               className="absolute -right-2 top-8 z-20 h-[calc(100%-4rem)] w-4 cursor-col-resize"
             />
           </div>
@@ -249,8 +251,8 @@ export function WorkstationPage() {
             <button
               type="button"
               onClick={() => setRightCollapsed(false)}
-              title="展开右侧栏"
-              aria-label="展开右侧栏"
+              title={t('ws.expandRight')}
+              aria-label={t('ws.expandRight')}
               className="ios26-sidebar flex h-10 w-10 items-center justify-center rounded-[14px] text-neutral-500 transition-colors hover:text-black"
             >
               <PanelRightOpen size={18} />
@@ -261,8 +263,8 @@ export function WorkstationPage() {
             <button
               type="button"
               onMouseDown={(event) => startSidebarResize('right', event)}
-              title="拖动调整右侧栏宽度"
-              aria-label="拖动调整右侧栏宽度"
+              title={t('ws.dragRight')}
+              aria-label={t('ws.dragRight')}
               className="absolute -left-2 top-8 z-20 h-[calc(100%-4rem)] w-4 cursor-col-resize"
             />
             <StudioPanel onOpenReport={setOpenReport} onCollapse={() => setRightCollapsed(true)} onOpenOverview={() => changeMode('overview')} />

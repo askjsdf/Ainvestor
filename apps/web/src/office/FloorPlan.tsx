@@ -14,6 +14,7 @@ import { AgentAvatar } from './AgentAvatar';
 import { agentAvatar } from '@/lib/avatar';
 import { AVATAR, SVG_WIDTH, SVG_HEIGHT, STATUS_LABELS, ZONES } from './geometry';
 import type { Vec2, VisualAgent } from './types';
+import { useT } from '@/i18n';
 
 const PROFILE_CARD_WIDTH = 320;
 const PROFILE_CARD_INITIAL_HEIGHT = 224;
@@ -157,6 +158,7 @@ interface FloorPlanProps {
 }
 
 export function FloorPlan({ onOpenChat }: FloorPlanProps) {
+  const t = useT();
   const byId = useOfficeStore((s) => s.agents);
   const baseAgents = useMemo(() => withRegionPlacement(Object.values(byId)), [byId]);
   const [manualPositions, setManualPositions] = useState<Record<string, Vec2>>(() => readManualPositions());
@@ -279,7 +281,7 @@ export function FloorPlan({ onOpenChat }: FloorPlanProps) {
 
   const profile = profileAgent ? AGENTS[profileAgent.agentId as keyof typeof AGENTS] : null;
   const profileVisualAgent = profileAgent ? agents.find((agent) => agent.id === profileAgent.agentId) : null;
-  const profileStatus = profileVisualAgent ? STATUS_LABELS[profileVisualAgent.status] : '待命';
+  const profileStatus = t(profileVisualAgent ? STATUS_LABELS[profileVisualAgent.status] : 'status.idle');
   const profileName = profile?.displayName ?? '';
   const profileAvatar = profile ? agentAvatar(profile.avatarSeed) : '';
 
@@ -358,7 +360,7 @@ export function FloorPlan({ onOpenChat }: FloorPlanProps) {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-              <span style={{ fontSize: 14, fontWeight: 800, color: '#334155' }}>人员简介</span>
+              <span style={{ fontSize: 14, fontWeight: 800, color: '#334155' }}>{t('office.personProfile')}</span>
               <button
                 type="button"
                 onClick={closeProfile}
@@ -432,7 +434,7 @@ export function FloorPlan({ onOpenChat }: FloorPlanProps) {
                 marginBottom: 6,
               }}
             >
-              简介：
+              {t('office.bioLabel')}
             </div>
             <div
               style={{
@@ -461,7 +463,7 @@ export function FloorPlan({ onOpenChat }: FloorPlanProps) {
                 marginTop: 14,
               }}
             >
-              与他对话
+              {t('office.chatWith')}
             </button>
           </div>
         </foreignObject>

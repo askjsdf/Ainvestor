@@ -3,6 +3,7 @@ import { immer } from 'zustand/middleware/immer';
 import type { Project } from '@ainvestor/shared';
 import { client } from '@/services';
 import type { CreateProjectInput } from '@/services/client';
+import { tl } from '@/i18n';
 
 interface ProjectsState {
   projects: Project[];
@@ -32,7 +33,7 @@ export const useProjectsStore = create<ProjectsState>()(
         });
       } catch {
         set((s) => {
-          s.error = '项目列表加载失败，请确认本地 API 服务已启动。';
+          s.error = tl('errors.loadProjects');
         });
       } finally {
         set((s) => {

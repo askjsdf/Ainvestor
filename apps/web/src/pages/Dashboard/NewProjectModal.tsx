@@ -4,8 +4,10 @@ import { X, UploadCloud, Loader2, Sparkles, FileText } from 'lucide-react';
 import { useProjectsStore } from '@/store/projectsStore';
 import { client } from '@/services';
 import { ACCEPT_EXT, filterAccepted } from '@/lib/upload';
+import { useT } from '@/i18n';
 
 export function NewProjectModal({ onClose }: { onClose: () => void }) {
+  const t = useT();
   const create = useProjectsStore((s) => s.create);
   const navigate = useNavigate();
   const [name, setName] = useState('');
@@ -30,7 +32,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
   /** 追加文件：过滤支持的格式 + 去重（按名称+大小） */
   const addFiles = (incoming: File[]) => {
     const { ok, skipped } = filterAccepted(incoming);
-    if (skipped) alert(`${skipped} 个不支持的格式已跳过（仅支持 ${ACCEPT_EXT}）`);
+    if (skipped) alert(t('newproject.skipped', { n: skipped, ext: ACCEPT_EXT }));
     if (!ok.length) return;
     setFiles((prev) => {
       const seen = new Set(prev.map((f) => `${f.name}_${f.size}`));
@@ -57,12 +59,12 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
           failed.push(f.name);
         }
       }
-      if (failed.length) alert(`部分资料上传失败：${failed.join('、')}。可进入项目后重新上传。`);
+      if (failed.length) alert(t('newproject.uploadFailed', { files: failed.join('、') }));
       onClose(); // 关闭弹窗状态，避免返回列表页时又弹出新建框
       navigate(`/projects/${p.id}`);
     } catch {
       setCreating(false);
-      alert('创建项目失败，请重试。');
+      alert(t('newproject.createFailed'));
     }
   };
 
@@ -70,7 +72,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/20 p-4 backdrop-blur-xl">
       <div className="ios26-card w-full max-w-lg rounded-[24px] p-6">
         <div className="mb-5 flex items-center justify-between">
-          <h2 className="text-lg font-black text-black">新建项目</h2>
+          <h2 className="text-lg font-black text-black">{t('newproject.title')}</h2>
           <button onClick={onClose} className="ios26-icon-button rounded-[11px] p-1.5">
             <X size={20} />
           </button>
@@ -78,25 +80,25 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
 
         <div className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-neutral-500">项目名称</label>
+            <label className="mb-1.5 block text-xs font-semibold text-neutral-500">{t('newproject.name')}</label>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoFocus
-              placeholder="如：星河机器人"
+              placeholder={t('newproject.namePlaceholder')}
               className="ios26-input w-full rounded-[14px] px-3 py-2.5 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-400"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="relative">
-              <label className="mb-1.5 block text-xs font-semibold text-neutral-500">所属赛道</label>
+              <label className="mb-1.5 block text-xs font-semibold text-neutral-500">{t('newproject.sector')}</label>
               <input
                 value={industry}
                 onChange={(e) => { setIndustry(e.target.value); setSectorOpen(true); }}
                 onFocus={() => setSectorOpen(true)}
                 onBlur={() => setTimeout(() => setSectorOpen(false), 120)}
-                placeholder="如：AI & 机器人"
+                placeholder={t('newproject.sectorPlaceholder')}
                 className="ios26-input w-full rounded-[14px] px-3 py-2.5 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-400"
               />
               {sectorOpen && sectorSuggestions.length > 0 && (
@@ -115,23 +117,23 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
               )}
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-neutral-500">融资轮次</label>
+              <label className="mb-1.5 block text-xs font-semibold text-neutral-500">{t('newproject.round')}</label>
               <input
                 value={round}
                 onChange={(e) => setRound(e.target.value)}
-                placeholder="如：A 轮"
+                placeholder={t('newproject.roundPlaceholder')}
                 className="ios26-input w-full rounded-[14px] px-3 py-2.5 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-400"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-neutral-500">项目简介（可选）</label>
+            <label className="mb-1.5 block text-xs font-semibold text-neutral-500">{t('newproject.desc')}</label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
-              placeholder="一句话描述这个项目做什么"
+              placeholder={t('newproject.descPlaceholder')}
               className="ios26-input w-full resize-none rounded-[14px] px-3 py-2.5 text-sm font-medium text-neutral-900 outline-none placeholder:text-neutral-400"
             />
           </div>
@@ -161,9 +163,9 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
             />
             <UploadCloud size={22} className="mb-2 text-neutral-400" />
             <span className="text-sm font-medium text-neutral-700">
-              {dragOver ? '松手上传' : '点击或拖拽上传资料（可多选）'}
+              {dragOver ? t('newproject.dropActive') : t('newproject.dropHint')}
             </span>
-            <span className="mt-0.5 text-xs text-neutral-400">支持 PDF / PPT / Word / Excel / TXT</span>
+            <span className="mt-0.5 text-xs text-neutral-400">{t('newproject.formats')}</span>
           </label>
 
           {/* 已选文件列表 */}
@@ -176,7 +178,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
-                    title="移除"
+                    title={t('newproject.remove')}
                     className="ios26-icon-button flex-shrink-0 rounded-[8px] p-1 text-neutral-400 hover:text-red-500"
                   >
                     <X size={13} />
@@ -192,7 +194,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
             onClick={onClose}
             className="flex-1 rounded-[14px] bg-neutral-100 py-2.5 text-sm font-bold text-neutral-700 hover:bg-neutral-200"
           >
-            取消
+            {t('common.cancel')}
           </button>
           <button
             onClick={handleCreate}
@@ -203,7 +205,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
               <Loader2 size={16} className="animate-spin" />
             ) : (
               <>
-                <Sparkles size={15} /> 创建并进入工作台
+                <Sparkles size={15} /> {t('newproject.submit')}
               </>
             )}
           </button>

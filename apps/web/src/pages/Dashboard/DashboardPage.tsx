@@ -5,10 +5,12 @@ import { useUiStore } from '@/store/uiStore';
 import { useAppStore } from '@/store/appStore';
 import { ProjectCard } from './ProjectCard';
 import { NewProjectModal } from './NewProjectModal';
+import { useT } from '@/i18n';
 
 type Filter = 'all' | 'mine' | 'archived';
 
 export function DashboardPage() {
+  const t = useT();
   const { projects, loading, error, load } = useProjectsStore();
   const user = useAppStore((s) => s.user);
   const search = useUiStore((s) => s.search);
@@ -45,8 +47,8 @@ export function DashboardPage() {
   }, [projects, filter, search, mineKey]);
 
   const tabs: { id: Filter; label: string; count: number }[] = [
-    { id: 'all', label: '全部项目', count: counts.all },
-    { id: 'mine', label: '我负责', count: counts.mine },
+    { id: 'all', label: t('dashboard.tabAll'), count: counts.all },
+    { id: 'mine', label: t('dashboard.tabMine'), count: counts.mine },
   ];
 
   return (
@@ -55,7 +57,7 @@ export function DashboardPage() {
         {/* 标题 + 分段筛选 */}
         <div className="mb-7 flex items-end justify-between">
           <h1 className="flex items-center gap-2 text-[26px] font-black text-black">
-            项目工作台
+            {t('dashboard.title')}
           </h1>
           <div className="ios26-segment flex items-center gap-1 rounded-[14px] p-1">
             {tabs.map((t) => (
@@ -90,13 +92,13 @@ export function DashboardPage() {
               className="ios26-primary mt-4 inline-flex items-center gap-1.5 rounded-[14px] px-3.5 py-2 text-xs font-bold"
             >
               <RefreshCw size={14} />
-              重新加载
+              {t('dashboard.reload')}
             </button>
           </div>
         ) : filtered.length === 0 ? (
           <div className="ios26-card-subtle flex h-64 flex-col items-center justify-center rounded-[14px] border-dashed text-neutral-400">
             <FolderKanban size={32} className="mb-3" />
-            <p className="text-sm">没有符合条件的项目。</p>
+            <p className="text-sm">{t('dashboard.empty')}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

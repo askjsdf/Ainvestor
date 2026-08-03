@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, Pencil, X, Trash2, Plus, StickyNote, Sparkles } from 'lucide-react';
 import type { NoteItem } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
+import { useT } from '@/i18n';
 
 const CATEGORY_ORDER = ['待补充', '冲突', '洞察'];
 
@@ -16,7 +17,16 @@ function catRank(c?: string) {
   return i < 0 ? CATEGORY_ORDER.length : i;
 }
 
+const CAT_KEYS: Record<string, string> = {
+  '待补充': 'notes.catSupplement',
+  '冲突': 'notes.catConflict',
+  '洞察': 'notes.catInsight',
+  '其它': 'notes.catOther',
+};
+
 export function NotesView() {
+  const t = useT();
+  const catLabel = (c: string) => (CAT_KEYS[c] ? t(CAT_KEYS[c]) : c);
   const notes = useWorkstationStore((s) => s.notes);
   const saveNotes = useWorkstationStore((s) => s.saveNotes);
   const addNoteItem = useWorkstationStore((s) => s.addNoteItem);
@@ -71,8 +81,8 @@ export function NotesView() {
           <StickyNote size={16} />
         </div>
         <div className="min-w-0">
-          <div className="text-[14px] font-black text-[var(--ios26-text)]">项目笔记</div>
-          <div className="text-[11px] text-[var(--ios26-muted)]">你与 AI 对齐的事实与口径 —— 已接受的条目会作为依据注入后续打分</div>
+          <div className="text-[14px] font-black text-[var(--ios26-text)]">{t('notes.title')}</div>
+          <div className="text-[11px] text-[var(--ios26-muted)]">{t('notes.subtitle')}</div>
         </div>
       </div>
 
@@ -81,7 +91,7 @@ export function NotesView() {
         {notes.pending.length > 0 && (
           <div className="ios26-card rounded-[16px] border border-amber-300/40 bg-amber-50/40 p-3 dark:bg-amber-500/[0.06]">
             <div className="mb-2 flex items-center gap-1.5 text-[12px] font-black text-amber-700 dark:text-amber-400">
-              <Sparkles size={13} /> AI 待确认更新（{notes.pending.length}）
+              <Sparkles size={13} /> {t('notes.pending', { n: notes.pending.length })}
             </div>
             <div className="space-y-1.5">
               {notes.pending.map((p) => (
@@ -100,12 +110,12 @@ export function NotesView() {
                   )}
                   <div className="flex flex-shrink-0 items-center gap-0.5">
                     {pendEditId === p.id ? (
-                      <button onClick={() => { void acceptNote(p.id, pendDraft); setPendEditId(null); }} title="保存并接受" className="rounded-[8px] bg-emerald-500 p-1 text-white"><Check size={13} /></button>
+                      <button onClick={() => { void acceptNote(p.id, pendDraft); setPendEditId(null); }} title={t('notes.saveAccept')} className="rounded-[8px] bg-emerald-500 p-1 text-white"><Check size={13} /></button>
                     ) : (
                       <>
-                        <button onClick={() => void acceptNote(p.id)} title="接受" className="ios26-icon-button rounded-[8px] p-1 text-emerald-600"><Check size={14} /></button>
-                        <button onClick={() => { setPendEditId(p.id); setPendDraft(p.text); }} title="修改后接受" className="ios26-icon-button rounded-[8px] p-1 text-neutral-500"><Pencil size={13} /></button>
-                        <button onClick={() => void rejectNote(p.id)} title="拒绝" className="ios26-icon-button rounded-[8px] p-1 text-neutral-400 hover:text-red-500"><X size={14} /></button>
+                        <button onClick={() => void acceptNote(p.id)} title={t('notes.accept')} className="ios26-icon-button rounded-[8px] p-1 text-emerald-600"><Check size={14} /></button>
+                        <button onClick={() => { setPendEditId(p.id); setPendDraft(p.text); }} title={t('notes.editAccept')} className="ios26-icon-button rounded-[8px] p-1 text-neutral-500"><Pencil size={13} /></button>
+                        <button onClick={() => void rejectNote(p.id)} title={t('notes.reject')} className="ios26-icon-button rounded-[8px] p-1 text-neutral-400 hover:text-red-500"><X size={14} /></button>
                       </>
                     )}
                   </div>
@@ -119,13 +129,13 @@ export function NotesView() {
         {items.length === 0 && notes.pending.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center py-16 text-center text-neutral-400">
             <StickyNote size={26} className="mb-2 text-neutral-300 dark:text-neutral-600" />
-            <p className="text-sm font-medium">还没有笔记</p>
-            <p className="mt-1 max-w-xs text-xs">完成背景调查后,AI 会把缺失/冲突信息整理成初稿;你也可以在下方手动添加,或在报告里划词加入。</p>
+            <p className="text-sm font-medium">{t('notes.empty')}</p>
+            <p className="mt-1 max-w-xs text-xs">{t('notes.emptyHint')}</p>
           </div>
         ) : (
           grouped.map((g) => (
             <div key={g.cat}>
-              <div className="mb-1.5 px-1 text-[10px] font-black uppercase tracking-wider text-neutral-400">{g.cat}</div>
+              <div className="mb-1.5 px-1 text-[10px] font-black uppercase tracking-wider text-neutral-400">{catLabel(g.cat)}</div>
               <div className="space-y-1">
                 {g.list.map((it) => (
                   <div key={it.id} className="group flex items-start gap-2 rounded-[11px] px-2 py-1.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
@@ -142,7 +152,7 @@ export function NotesView() {
                     ) : (
                       <button
                         onClick={() => { setEditingId(it.id); setDraft(it.text); }}
-                        title="点击编辑"
+                        title={t('notes.clickEdit')}
                         className={`flex-1 text-left text-[13px] leading-relaxed ${it.excludeFromScoring ? 'text-neutral-400 line-through decoration-neutral-300' : 'text-[var(--ios26-text)]'}`}
                       >
                         {it.text}
@@ -151,14 +161,14 @@ export function NotesView() {
                     <div className="flex flex-shrink-0 items-center gap-0.5">
                       <button
                         onClick={() => toggleExclude(it.id)}
-                        title={it.excludeFromScoring ? '当前:不纳入打分（点击恢复）' : '标记为不纳入打分'}
+                        title={it.excludeFromScoring ? t('notes.excludedTip') : t('notes.excludeTip')}
                         className={`rounded-[8px] px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
                           it.excludeFromScoring ? 'bg-neutral-200 text-neutral-500 dark:bg-white/10' : 'text-neutral-400 opacity-0 hover:text-neutral-700 group-hover:opacity-100'
                         }`}
                       >
-                        不纳入打分
+                        {t('notes.exclude')}
                       </button>
-                      <button onClick={() => remove(it.id)} title="删除" className="ios26-icon-button rounded-[8px] p-1 text-neutral-400 opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100"><Trash2 size={13} /></button>
+                      <button onClick={() => remove(it.id)} title={t('notes.delete')} className="ios26-icon-button rounded-[8px] p-1 text-neutral-400 opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100"><Trash2 size={13} /></button>
                     </div>
                   </div>
                 ))}
@@ -175,11 +185,11 @@ export function NotesView() {
               value={adding}
               onChange={(e) => setAdding(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
-              placeholder="手动添加一条要点…"
+              placeholder={t('notes.addPlaceholder')}
               className="flex-1 bg-transparent py-0.5 text-[13px] text-[var(--ios26-text)] outline-none placeholder:text-neutral-400"
             />
           </div>
-          <button onClick={add} disabled={!adding.trim()} className="ios26-primary rounded-[11px] px-3 py-2 text-[12px] font-bold disabled:opacity-40">添加</button>
+          <button onClick={add} disabled={!adding.trim()} className="ios26-primary rounded-[11px] px-3 py-2 text-[12px] font-bold disabled:opacity-40">{t('notes.add')}</button>
         </div>
       </div>
     </div>

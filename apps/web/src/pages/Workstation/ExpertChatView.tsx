@@ -11,6 +11,7 @@ import { AGENTS, parseConversationId, type AgentId, type Report } from '@ainvest
 import { useWorkstationStore } from '@/store/workstationStore';
 import { STATUS_META } from '@/lib/agentStatus';
 import { agentAvatar } from '@/lib/avatar';
+import { useT } from '@/i18n';
 import { MessageBubble } from './ChatView';
 import { AgentWorkCard } from './AgentWorkCard';
 import { ResearchInlineCard } from './ResearchModal';
@@ -20,6 +21,7 @@ type Item =
   | { kind: 'card'; id: string; sortKey: string; card: import('@/store/workstationStore').AgentCard };
 
 export function ExpertChatView({ agentId, onOpenReport }: { agentId: AgentId; onOpenReport: (r: Report) => void }) {
+  const t = useT();
   const agent = AGENTS[agentId];
   const rt = useWorkstationStore((s) => s.agentRuntimes[agentId]);
   const privateChats = useWorkstationStore((s) => s.privateChats);
@@ -68,10 +70,10 @@ export function ExpertChatView({ agentId, onOpenReport }: { agentId: AgentId; on
         <img src={agentAvatar(agent.avatarSeed)} className="h-8 w-8 flex-shrink-0 rounded-full object-contain ring-1 ring-black/5" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className="truncate text-[13px] font-black text-[var(--ios26-text)]">{agent.nickname}</span>
+            <span className="truncate text-[13px] font-black text-[var(--ios26-text)]">{t('agent.' + agentId)}</span>
             <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${meta.dot} ${meta.active ? 'animate-pulse' : ''}`} />
           </div>
-          <p className="truncate text-[11px] text-[var(--ios26-muted)]">{agent.roleCh.split('（')[0]} · {meta.label}</p>
+          <p className="truncate text-[11px] text-[var(--ios26-muted)]">{t('agent.' + agentId)} · {t(meta.label)}</p>
         </div>
       </div>
 
@@ -80,14 +82,14 @@ export function ExpertChatView({ agentId, onOpenReport }: { agentId: AgentId; on
         {items.length === 0 && !researchBelongsHere ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-neutral-400">
             <Sparkles size={24} className="mb-2 text-neutral-300 dark:text-neutral-600" />
-            <p className="text-sm font-medium">与 {agent.nickname} 的对话</p>
-            <p className="mt-1 text-xs">在下方直接私聊；他在团队讨论里的发言也会同步到这里。</p>
+            <p className="text-sm font-medium">{t('chat.conversationWith', { name: t('agent.' + agentId) })}</p>
+            <p className="mt-1 text-xs">{t('chat.privateHint')}</p>
           </div>
         ) : (
           <>
             {items.map((item) =>
               item.kind === 'msg' ? (
-                <MessageBubble key={item.id} msg={item.msg} tag={item.fromTeam ? '团队' : undefined} />
+                <MessageBubble key={item.id} msg={item.msg} tag={item.fromTeam ? t('chat.tagTeam') : undefined} />
               ) : (
                 <AgentWorkCard
                   key={item.id}

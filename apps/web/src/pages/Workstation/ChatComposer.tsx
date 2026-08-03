@@ -10,6 +10,7 @@ import { AGENT_LIST, type AgentId } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
 import type { MessageRefs } from '@/services/client';
 import { agentAvatar } from '@/lib/avatar';
+import { useT } from '@/i18n';
 
 interface Props {
   onSend: (text: string, mentions: AgentId[], refs?: MessageRefs) => void;
@@ -32,6 +33,7 @@ function parseMentions(text: string): AgentId[] {
 }
 
 export function ChatComposer({ onSend, placeholder, enableMentions = false, compact = false }: Props) {
+  const t = useT();
   const [text, setText] = useState('');
   const [refSources, setRefSources] = useState<string[]>([]);
   const [refReports, setRefReports] = useState<string[]>([]);
@@ -113,8 +115,8 @@ export function ChatComposer({ onSend, placeholder, enableMentions = false, comp
     // Shift+Enter 默认换行，不处理
   };
 
-  const nameOf = (id: string) => sources.find((s) => s.id === id)?.name ?? '资料';
-  const titleOf = (id: string) => reports.find((r) => r.id === id)?.title ?? '报告';
+  const nameOf = (id: string) => sources.find((s) => s.id === id)?.name ?? t('chat.file');
+  const titleOf = (id: string) => reports.find((r) => r.id === id)?.title ?? t('chat.report');
 
   return (
     <div className="relative">
@@ -153,8 +155,8 @@ export function ChatComposer({ onSend, placeholder, enableMentions = false, comp
             >
               <img src={agentAvatar(a.avatarSeed)} className="h-6 w-6 rounded-full object-contain" />
               <div className="min-w-0">
-                <div className="truncate text-xs font-bold text-[var(--ios26-text)]">{a.nickname}</div>
-                <div className="truncate text-[10px] text-[var(--ios26-muted)]">{a.roleCh.split('（')[0]}</div>
+                <div className="truncate text-xs font-bold text-[var(--ios26-text)]">{t('agent.' + a.id)}</div>
+                <div className="truncate text-[10px] text-[var(--ios26-muted)]">{t('agent.' + a.id)}</div>
               </div>
             </button>
           ))}
@@ -164,8 +166,8 @@ export function ChatComposer({ onSend, placeholder, enableMentions = false, comp
       {/* 文件引用选择器 */}
       {pickerOpen && (
         <div className="ios26-menu absolute bottom-full right-0 z-50 mb-2 max-h-72 w-72 overflow-y-auto custom-scrollbar rounded-[14px] py-1.5">
-          <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--ios26-muted)]">上传资料</div>
-          {sources.length === 0 && <div className="px-3 py-1 text-[11px] text-[var(--ios26-muted)]">暂无资料</div>}
+          <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--ios26-muted)]">{t('chat.uploadedFiles')}</div>
+          {sources.length === 0 && <div className="px-3 py-1 text-[11px] text-[var(--ios26-muted)]">{t('chat.noFiles')}</div>}
           {sources.map((s) => (
             <button
               key={s.id}
@@ -177,8 +179,8 @@ export function ChatComposer({ onSend, placeholder, enableMentions = false, comp
               <span className="truncate text-xs text-[var(--ios26-text)]">{s.name}</span>
             </button>
           ))}
-          <div className="mt-1 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--ios26-muted)]">AI 报告</div>
-          {readyReports.length === 0 && <div className="px-3 py-1 text-[11px] text-[var(--ios26-muted)]">暂无报告</div>}
+          <div className="mt-1 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--ios26-muted)]">{t('chat.aiReports')}</div>
+          {readyReports.length === 0 && <div className="px-3 py-1 text-[11px] text-[var(--ios26-muted)]">{t('chat.noReports')}</div>}
           {readyReports.map((r) => (
             <button
               key={r.id}
@@ -203,7 +205,7 @@ export function ChatComposer({ onSend, placeholder, enableMentions = false, comp
             updateMentionState(e.target.value, e.target.selectionStart ?? e.target.value.length);
           }}
           onKeyDown={onKeyDown}
-          placeholder={placeholder ?? '输入消息，Enter 发送、Shift+Enter 换行'}
+          placeholder={placeholder ?? t('chat.composerPlaceholder')}
           className={`max-h-32 flex-1 resize-none self-center bg-transparent py-1.5 font-medium text-[var(--ios26-text)] outline-none placeholder:text-neutral-400 ${
             compact ? 'text-xs' : 'text-sm'
           }`}
@@ -213,7 +215,7 @@ export function ChatComposer({ onSend, placeholder, enableMentions = false, comp
             setPickerOpen((v) => !v);
             setMentionOpen(false);
           }}
-          title="引用资料 / 报告"
+          title={t('chat.refFilesTitle')}
           className={`ios26-icon-button rounded-[10px] p-1.5 ${refCount > 0 ? 'text-black dark:text-white' : 'text-neutral-500'}`}
         >
           <Paperclip size={compact ? 14 : 16} />

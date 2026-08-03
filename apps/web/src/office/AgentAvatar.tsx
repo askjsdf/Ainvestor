@@ -5,6 +5,7 @@ import { STATUS_COLORS, STATUS_LABELS, AVATAR } from './geometry';
 import { useOfficeStore } from './officeStore';
 import { agentAvatar } from '@/lib/avatar';
 import { AGENTS } from '@ainvestor/shared';
+import { useT } from '@/i18n';
 
 const WALK_BOB_AMPLITUDE = 2;
 const WALK_BOB_FREQ = 8;
@@ -22,6 +23,7 @@ export const AgentAvatar = memo(function AgentAvatar({
   onAvatarClick?: (agent: VisualAgent, event: MouseEvent<SVGGElement>) => void | false;
   onAvatarPointerDown?: (agent: VisualAgent, event: PointerEvent<SVGGElement>) => void;
 }) {
+  const t = useT();
   const selectedAgentId = useOfficeStore((s) => s.selectedAgentId);
   const selectAgent = useOfficeStore((s) => s.selectAgent);
   const tickMovement = useOfficeStore((s) => s.tickMovement);
@@ -230,7 +232,7 @@ export const AgentAvatar = memo(function AgentAvatar({
                 border: '1px solid rgba(0,0,0,0.06)',
               }}
             >
-              {agent.name} · {STATUS_LABELS[agent.status]}
+              {agent.name} · {t(STATUS_LABELS[agent.status])}
             </span>
           </div>
         </foreignObject>

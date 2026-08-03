@@ -19,11 +19,12 @@ import type {
 import { AGENT_LIST, DUE_DILIGENCE_SUBSTEPS, parseConversationId } from '@ainvestor/shared';
 import { client } from '@/services';
 import type { MessageRefs } from '@/services/client';
+import { tl } from '@/i18n';
 
 function initialRuntimes(): Record<string, AgentRuntime> {
   const map: Record<string, AgentRuntime> = {};
   for (const a of AGENT_LIST) {
-    map[a.id] = { agentId: a.id, status: 'idle', latestOutput: '待命', progress: 0 };
+    map[a.id] = { agentId: a.id, status: 'idle', latestOutput: tl('src.standby'), progress: 0 };
   }
   return map;
 }
@@ -358,7 +359,7 @@ export const useWorkstationStore = create<WorkstationState>()(
     startDueDiligence: async () => {
       const pid = get().projectId;
       if (!pid) return;
-      set((s) => { s.dd = { phase: 'planning', title: '深度尽调', plans: [], runningAgentId: null, thinking: [], feed: [] }; });
+      set((s) => { s.dd = { phase: 'planning', title: tl('stage.due_diligence'), plans: [], runningAgentId: null, thinking: [], feed: [] }; });
       await client.startWorkflow(pid, 'due_diligence');
     },
 

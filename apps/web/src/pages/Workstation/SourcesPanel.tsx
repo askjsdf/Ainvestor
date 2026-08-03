@@ -24,6 +24,7 @@ import { useWorkstationStore } from '@/store/workstationStore';
 import { agentAvatar } from '@/lib/avatar';
 import { SourcePreviewModal } from './SourcePreviewModal';
 import { NewConversationModal } from './NewConversationModal';
+import { useT } from '@/i18n';
 
 const KIND_ICON: Record<SourceKind, { icon: typeof FileText; color: string; bg: string }> = {
   pdf: { icon: FileText, color: 'text-black', bg: 'bg-neutral-100 dark:bg-white/10' },
@@ -37,34 +38,36 @@ const KIND_ICON: Record<SourceKind, { icon: typeof FileText; color: string; bg: 
 
 /** 解析状态徽标：解析中(转圈) / 已解析 / 未能解析 / 不支持 */
 function ParseBadge({ status }: { status?: Source['parseStatus'] }) {
+  const t = useT();
   if (!status || status === 'pending') {
     return (
       <span className="ml-0.5 inline-flex items-center gap-0.5 text-amber-500">
-        <Loader2 size={10} className="animate-spin" /> 解析中
+        <Loader2 size={10} className="animate-spin" /> {t('src.parsing')}
       </span>
     );
   }
   if (status === 'parsed') {
     return (
       <span className="ml-0.5 inline-flex items-center gap-0.5 text-emerald-500">
-        <CheckCircle2 size={10} /> 已解析
+        <CheckCircle2 size={10} /> {t('src.parsed')}
       </span>
     );
   }
   return (
     <span className="ml-0.5 inline-flex items-center gap-0.5 text-red-400">
-      <AlertTriangle size={10} /> {status === 'unsupported' ? '格式不支持' : '未能解析'}
+      <AlertTriangle size={10} /> {status === 'unsupported' ? t('src.unsupported') : t('src.failed')}
     </span>
   );
 }
 
 function SourceRow({ source, onPreview, onDelete }: { source: Source; onPreview: (s: Source) => void; onDelete: (s: Source) => void }) {
+  const t = useT();
   const meta = KIND_ICON[source.kind];
   const Icon = meta.icon;
   return (
     <div
       onClick={() => onPreview(source)}
-      title="点击预览"
+      title={t('src.preview')}
       className="group flex cursor-pointer items-center gap-2.5 border-b border-black/[0.08] px-2 py-2 last:border-b-0 transition-colors hover:bg-black/[0.03]"
     >
       <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[10px] ${meta.bg}`}>
@@ -73,7 +76,7 @@ function SourceRow({ source, onPreview, onDelete }: { source: Source; onPreview:
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs font-bold text-[var(--ios26-text)]">{source.name}</p>
         <p className="flex items-center gap-1 text-[10px] font-medium text-[var(--ios26-muted)]">
-          {source.generatedByAgentId ? 'AI 产出 · ' : ''}
+          {source.generatedByAgentId ? t('src.aiPrefix') : ''}
           {source.size} · {source.uploadedAt}
           <ParseBadge status={source.parseStatus} />
         </p>
@@ -81,7 +84,7 @@ function SourceRow({ source, onPreview, onDelete }: { source: Source; onPreview:
       <div className="flex flex-shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
         <button
           type="button"
-          title="下载原文件"
+          title={t('src.download')}
           onClick={(e) => {
             e.stopPropagation();
             client.downloadSource(source.projectId, source.id, source.name);
@@ -92,7 +95,7 @@ function SourceRow({ source, onPreview, onDelete }: { source: Source; onPreview:
         </button>
         <button
           type="button"
-          title="删除资料"
+          title={t('src.deleteTitle')}
           onClick={(e) => {
             e.stopPropagation();
             onDelete(source);
@@ -106,18 +109,20 @@ function SourceRow({ source, onPreview, onDelete }: { source: Source; onPreview:
   );
 }
 
-function formatChatTime(value?: string) {
-  if (!value) return '待命';
+type TFn = (key: string, vars?: Record<string, string | number>) => string;
+
+function formatChatTime(value: string | undefined, t: TFn) {
+  if (!value) return t('src.standby');
   const diff = Date.now() - new Date(value).getTime();
   const hour = 60 * 60 * 1000;
   const day = 24 * hour;
-  if (diff < hour) return '刚刚';
-  if (diff < day) return `${Math.max(1, Math.floor(diff / hour))}小时前`;
-  return new Date(value).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+  if (diff < hour) return t('src.justNow');
+  if (diff < day) return t('src.hoursAgo', { n: Math.max(1, Math.floor(diff / hour)) });
+  return new Date(value).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
 }
 
-function shortText(text?: string) {
-  if (!text) return '等待你安排分析任务';
+function shortText(text: string | undefined, t: TFn) {
+  if (!text) return t('src.awaitTask');
   const normalized = text.replace(/\s+/g, ' ').trim();
   return normalized.length > 34 ? `${normalized.slice(0, 34)}...` : normalized;
 }
@@ -136,10 +141,11 @@ function ThreadRow({
   active?: boolean;
   onOpen?: () => void;
 }) {
+  const t = useT();
   const isUser = agentId === 'user';
   const agent = isUser ? null : AGENTS[agentId];
-  const title = agent?.nickname ?? '综合对话';
-  const subtitle = agent?.roleCh ?? '全员汇总';
+  const title = agent ? t('agent.' + agentId) : t('conv.teamTitle');
+  const subtitle = agent ? t('conv.privateSubtitle') : t('conv.teamSubtitle');
   return (
     <button
       type="button"
@@ -158,10 +164,10 @@ function ThreadRow({
           <p className="truncate text-xs font-bold text-[var(--ios26-text)]">
             {title}
           </p>
-          <span className="flex-shrink-0 text-[10px] text-neutral-400">{formatChatTime(latest?.createdAt)}</span>
+          <span className="flex-shrink-0 text-[10px] text-neutral-400">{formatChatTime(latest?.createdAt, t)}</span>
         </div>
         <p className="mt-0.5 truncate text-[10px] text-neutral-400">
-          {subtitle} · {shortText(latest?.content)}
+          {subtitle} · {shortText(latest?.content, t)}
         </p>
       </div>
     </button>
@@ -180,8 +186,9 @@ function ConvRow({
   active?: boolean;
   onOpen?: () => void;
 }) {
+  const t = useT();
   const members = (conv.members ?? []) as AgentId[];
-  const title = conv.title?.trim() || members.map((m) => AGENTS[m]?.nickname).filter(Boolean).slice(0, 2).join('、') || '群聊';
+  const title = conv.title?.trim() || members.map((m) => t('agent.' + m)).filter(Boolean).slice(0, 2).join('、') || t('conv.groupDefault');
   return (
     <button
       type="button"
@@ -194,10 +201,10 @@ function ConvRow({
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
           <p className="truncate text-xs font-bold text-[var(--ios26-text)]">{title}</p>
-          <span className="flex-shrink-0 text-[10px] text-neutral-400">{formatChatTime(latest?.createdAt)}</span>
+          <span className="flex-shrink-0 text-[10px] text-neutral-400">{formatChatTime(latest?.createdAt, t)}</span>
         </div>
         <p className="mt-0.5 truncate text-[10px] text-neutral-400">
-          {members.length} 位专家 · {shortText(latest?.content)}
+          {t('conv.experts', { n: members.length })} · {shortText(latest?.content, t)}
         </p>
       </div>
     </button>
@@ -217,6 +224,7 @@ export function SourcesPanel({
   onOpenNotes?: () => void;
   onExitNotes?: () => void;
 }) {
+  const t = useT();
   const sources = useWorkstationStore((s) => s.sources);
   const notes = useWorkstationStore((s) => s.notes);
   const teamChat = useWorkstationStore((s) => s.teamChat);
@@ -240,13 +248,13 @@ export function SourcesPanel({
   const doUpload = async (files: File[]) => {
     const { ok, skipped } = filterAccepted(files);
     if (!ok.length) {
-      if (skipped) alert(`不支持的文件格式（仅支持 ${ACCEPT_EXT}）`);
+      if (skipped) alert(t('src.uploadUnsupported', { ext: ACCEPT_EXT }));
       return;
     }
     const failed = await uploadSources(ok);
     if (failed.length || skipped) {
       alert(
-        [failed.length ? `${failed.length} 个文件上传失败：${failed.join('、')}` : '', skipped ? `${skipped} 个不支持的格式已跳过` : '']
+        [failed.length ? t('src.uploadFailedPart', { n: failed.length, files: failed.join('、') }) : '', skipped ? t('src.skippedPart', { n: skipped }) : '']
           .filter(Boolean)
           .join('\n'),
       );
@@ -267,7 +275,7 @@ export function SourcesPanel({
   };
 
   const onDelete = (s: Source) => {
-    if (confirm(`删除「${s.name}」？此操作不可撤销。`)) void deleteSource(s.id);
+    if (confirm(t('src.deleteConfirm', { name: s.name }))) void deleteSource(s.id);
   };
 
   const uploaded = sources.filter((s) => !s.generatedByAgentId);
@@ -298,7 +306,7 @@ export function SourcesPanel({
                 notesActive ? 'text-neutral-400 hover:text-neutral-600' : 'text-[var(--ios26-text)]'
               }`}
             >
-              资料
+              {t('src.tabSources')}
               <span className="ios26-chip rounded-[9px] px-1.5 py-0.5 text-[10px] font-bold">{sources.length}</span>
             </button>
             <button
@@ -307,7 +315,7 @@ export function SourcesPanel({
                 notesActive ? 'text-[var(--ios26-text)]' : 'text-neutral-400 hover:text-neutral-600'
               }`}
             >
-              笔记
+              {t('src.tabNotes')}
               {notes.unseen && (
                 <span className="absolute -right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[var(--ios26-sidebar-bg,white)]" />
               )}
@@ -318,8 +326,8 @@ export function SourcesPanel({
               <button
                 type="button"
                 onClick={onCollapse}
-                title="收起左侧栏"
-                aria-label="收起左侧栏"
+                title={t('src.collapseLeft')}
+                aria-label={t('src.collapseLeft')}
                 className="ios26-icon-button rounded-[11px] p-1.5"
               >
                 <PanelLeftClose size={14} />
@@ -330,7 +338,7 @@ export function SourcesPanel({
                 onClick={() => fileRef.current?.click()}
                 className="ios26-primary flex items-center gap-1 rounded-[11px] px-2 py-1.5 text-[11px] font-bold"
               >
-                <Plus size={13} /> 上传
+                <Plus size={13} /> {t('src.upload')}
               </button>
             )}
           </div>
@@ -340,9 +348,9 @@ export function SourcesPanel({
         {notesActive ? (
           <div className="flex-1 overflow-y-auto px-3 pb-3">
             <div className="ios26-card-subtle rounded-[12px] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--ios26-muted)]">
-              项目笔记共 <b className="text-[var(--ios26-text)]">{notes.items.length}</b> 条要点
-              {notes.pending.length > 0 && <> · <b className="text-red-500">{notes.pending.length}</b> 条待确认</>}
-              <br />在中间区域查看与编辑；已接受的条目会作为事实注入后续打分。
+              {t('src.notesSummary', { n: notes.items.length })}
+              {notes.pending.length > 0 && <> · <b className="text-red-500">{t('src.notesPending', { n: notes.pending.length })}</b></>}
+              <br />{t('src.notesHint')}
             </div>
           </div>
         ) : (
@@ -358,8 +366,8 @@ export function SourcesPanel({
               className="ios26-card-subtle mx-2 mt-2 flex cursor-pointer flex-col items-center justify-center rounded-[14px] border-dashed py-7 text-center text-neutral-400 hover:border-black/20"
             >
               <Plus size={20} className="mb-2" />
-              <span className="text-xs font-medium">{dragOver ? '松手上传' : '上传 / 拖拽 BP · 财报 · 文档'}</span>
-              <span className="mt-1 text-[10px] text-neutral-400">可多选 · 支持 PDF / PPT / Word / Excel / TXT</span>
+              <span className="text-xs font-medium">{dragOver ? t('newproject.dropActive') : t('src.dropHint')}</span>
+              <span className="mt-1 text-[10px] text-neutral-400">{t('src.formatsHint')}</span>
             </label>
           ) : (
             <>
@@ -369,7 +377,7 @@ export function SourcesPanel({
               {generated.length > 0 && (
                 <>
                   <div className="mt-3 px-2 pb-1 text-[10px] font-black uppercase tracking-wider text-neutral-400">
-                    AI 产出回流
+                    {t('src.aiReflow')}
                   </div>
                   {generated.map((s) => (
                     <SourceRow key={s.id} source={s} onPreview={setPreview} onDelete={onDelete} />
@@ -385,17 +393,17 @@ export function SourcesPanel({
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2">
-            <span className="text-[17px] font-black leading-6 text-[var(--ios26-text)]">对话</span>
+            <span className="text-[17px] font-black leading-6 text-[var(--ios26-text)]">{t('conv.title')}</span>
             <span className="ios26-chip rounded-[9px] px-1.5 py-0.5 text-[10px] font-bold">
               {chatThreads.agents.length + customConversations.length + 1}
             </span>
           </div>
           <button
             onClick={() => setNewConvOpen(true)}
-            title="新建对话（拉专家进来讨论）"
+            title={t('conv.newTitle')}
             className="ios26-primary flex items-center gap-1 rounded-[11px] px-2 py-1.5 text-[11px] font-bold"
           >
-            <Plus size={13} /> 新建
+            <Plus size={13} /> {t('conv.new')}
           </button>
         </div>
 

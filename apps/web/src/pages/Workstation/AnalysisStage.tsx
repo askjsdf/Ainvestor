@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { AGENTS, type Report } from '@ainvestor/shared';
+import { type Report } from '@ainvestor/shared';
 import { useWorkstationStore } from '@/store/workstationStore';
+import { useT } from '@/i18n';
 import { OfficeView } from './OfficeView';
 import { ChatPane } from './ChatPane';
 import { DocView } from './DocView';
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export function AnalysisStage({ openReport, onCloseReport, onOpenReport, mode, onModeChange }: Props) {
+  const t = useT();
   const sendTeamMessage = useWorkstationStore((s) => s.sendTeamMessage);
   const sendPrivateMessage = useWorkstationStore((s) => s.sendPrivateMessage);
   const sendConversationMessage = useWorkstationStore((s) => s.sendConversationMessage);
@@ -59,20 +61,20 @@ export function AnalysisStage({ openReport, onCloseReport, onOpenReport, mode, o
             <ChatComposer
               key={activeConvId}
               enableMentions
-              placeholder="在此群聊发言（@ 指定成员，不 @ 则全体依次作答；回形针引用资料/报告）…"
+              placeholder={t('composer.team')}
               onSend={(text, mentions, refs) => void sendConversationMessage(text, mentions, refs)}
             />
           ) : privateActive && focusedAgentId ? (
             <ChatComposer
               key={focusedAgentId}
-              placeholder={`问 ${AGENTS[focusedAgentId]?.nickname ?? '专家'} 点什么（回形针可引用资料/报告）…`}
+              placeholder={t('composer.private', { name: t('agent.' + focusedAgentId) })}
               onSend={(text, _mentions, refs) => void sendPrivateMessage(focusedAgentId, text, refs)}
             />
           ) : (
             <ChatComposer
               key="team"
               enableMentions
-              placeholder="告诉投资总监你的分析重点（@ 可指定专家，回形针引用资料/报告）…"
+              placeholder={t('composer.director')}
               onSend={(text, mentions, refs) => {
                 void sendTeamMessage(text, mentions, refs);
                 onModeChange('chat');

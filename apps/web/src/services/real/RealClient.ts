@@ -28,6 +28,7 @@ import type {
   MessageRefs,
   ResearchPlanInput,
 } from '../client';
+import { tl } from '@/i18n';
 
 const TOKEN_KEY = 'ainvestor.tokens';
 const USER_KEY = 'ainvestor.user';
@@ -74,7 +75,7 @@ export class RealClient implements AInvestorClient {
     }
     // 积分不足：全局提示（各处动作多为 fire-and-forget，这里是唯一choke point）
     if (res.status === 402) {
-      let msg = '积分不足，请联系客服充值';
+      let msg = tl('settings.lowBalance');
       try { msg = (await res.json())?.error || msg; } catch { /* ignore */ }
       if (typeof window !== 'undefined') window.alert(msg);
       throw new Error('402 NO_CREDITS');

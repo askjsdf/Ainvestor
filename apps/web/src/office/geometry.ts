@@ -56,14 +56,15 @@ export const STATUS_COLORS: Record<AgentVisualStatus, string> = {
   offline: '#cbd5e1',
 };
 
+/** 视觉状态标签：值为 i18n key（`status.*`），由组件用 t(STATUS_LABELS[status]) 渲染 */
 export const STATUS_LABELS: Record<AgentVisualStatus, string> = {
-  idle: '待命',
-  thinking: '思考中',
-  tool_calling: '调用工具',
-  speaking: '发言中',
-  spawning: '创建中',
-  error: '受阻',
-  offline: '离线',
+  idle: 'status.idle',
+  thinking: 'status.thinking',
+  tool_calling: 'status.tool_calling',
+  speaking: 'status.speaking',
+  spawning: 'status.spawning',
+  error: 'status.blocked',
+  offline: 'status.offline',
 };
 
 export const DESK_GRID_COLS = 4;
