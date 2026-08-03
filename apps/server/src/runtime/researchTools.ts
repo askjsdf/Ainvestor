@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { AGENTS, type AgentId, type OverviewModuleKey } from '@ainvestor/shared';
 import { RefCollector, type ResearchTool } from '@ainvestor/agents';
 import { db, schema } from '../db';
-import { loadProjectRow, loadSourcesText } from './context';
+import { loadProjectRow, loadSourcesRawText } from './context';
 import { bochaSearch } from './search';
 import { wechatSearch } from './searchWechat';
 
@@ -120,7 +120,8 @@ function searchSourcesTool(projectId: string): ResearchTool {
     parameters: z.object({ query: z.string().describe('检索关键词，可空格分隔多个') }),
     execute: async (args) => {
       const terms = String(args.query ?? '').split(/\s+/).filter(Boolean);
-      const full = await loadSourcesText(projectId);
+      // 直查资料全文（不受注入预算截断）→ 大文件/被截断的财务明细也能按需捞回（P2）。
+      const full = await loadSourcesRawText(projectId);
       if (!full) return '（项目暂无已解析资料）';
       const paras = full.split(/\n{2,}/).map((p) => p.trim()).filter((p) => p && !/^#\s*第\s*\d+\s*页$/.test(p));
       const pick = terms.length ? paras.filter((p) => terms.some((t) => p.includes(t))) : paras.slice(0, 6);

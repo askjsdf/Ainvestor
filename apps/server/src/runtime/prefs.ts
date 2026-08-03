@@ -5,7 +5,6 @@
  */
 import { eq } from 'drizzle-orm';
 import { db, schema } from '../db';
-import { config } from '../config';
 
 /** 初始模板：一份通用早期科技 VC 的投资偏好，用户可自行改写 */
 export const DEFAULT_INVESTMENT_PREFS = `# 投资偏好
@@ -62,7 +61,8 @@ export async function setInvestmentPrefs(orgId: string, markdown: string): Promi
 export function renderPrefsForContext(markdown: string): string {
   const md = (markdown ?? '').trim();
   if (!md) return '';
-  const cap = Math.min(2000, config.ctx.factCardChars);
+  // 机构偏好属常驻小文本，固定 2000 字上限即可（不随 factCard token 预算浮动）。
+  const cap = 2000;
   const body = md.length > cap ? md.slice(0, cap) + '\n…（已截断）' : md;
   return `# 本机构投资偏好（分析、判断与打分时纳入考量，代表出资方立场）\n${body}`;
 }

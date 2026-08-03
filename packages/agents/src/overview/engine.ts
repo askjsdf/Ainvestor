@@ -63,12 +63,13 @@ export interface ModuleAgentOpts {
   focus?: string;
   maxQueries?: number;     // 每模块基础查询上限
   version?: number;        // 重跑时由编排层传入，最终 version = 该值
+  capChars?: number;       // 注入资料的字符上限（由 server 从 config 传入；默认 30K 太小会漏掉靠后的财务表等）
   onStep?: StepFn;         // 实时动作回调（同时写入 trace 持久化）
 }
 
 /** 单模块 agent：返回该模块块（含 trace 动作日志；不抛错，失败也返回 error 块以保留 trace） */
 export async function runModuleAgent(opts: ModuleAgentOpts): Promise<OverviewModule> {
-  const { moduleKey, bpText, anchors, search, model, focus, maxQueries = 3, version = 1, onStep } = opts;
+  const { moduleKey, bpText, anchors, search, model, focus, maxQueries = 3, version = 1, capChars = 30000, onStep } = opts;
   const cfg = moduleConfig(moduleKey);
   const trace: OverviewStep[] = [];
   const step = (kind: OverviewStep['kind'], text: string) => {
@@ -103,13 +104,14 @@ export async function runModuleAgent(opts: ModuleAgentOpts): Promise<OverviewMod
     const runExtract = (withData: boolean) => generateObject({
       model,
       schema: ExtractSchema,
-      system: '你是投资分析助理。从项目资料中客观抽取指定模块的字段，只抽事实、不评价。' +
-        '每个字段尽量写得充分具体（可 1-2 句、含关键数字/名称/背景），不要只写孤词；确实未提及才写"未披露"。尽量给出 BP 页码（PDF 页，封面=1）。',
+      system: '你是投资分析助理。从项目**全部上传材料**（BP、财务模型表格、访谈纪要、投资备忘录、MOU 等，不只是 BP）中客观抽取指定模块的字段，只抽事实、不评价。' +
+        '**尤其注意：财务/营收/毛利/成本等数据常在 Excel 财务模型里（以表格/CSV 形式出现），务必从中提取，不要因为 BP 未提就写"未披露"。** ' +
+        '每个字段尽量写得充分具体（可 1-2 句、含关键数字/名称/背景），不要只写孤词；**确实在所有材料中都未提及**才写"未披露"。若能定位来源，标注来自哪份材料（如〔财务模型〕〔访谈〕〔BP p.N〕）。',
       prompt:
         `# 模块：${cfg.label}\n${cfg.extractHint}\n\n# 需要抽取的字段（用这些 id）\n${buildFieldList(withData)}\n` +
         (focus ? `\n# 本次侧重\n${focus}\n` : '') +
         `\n# 行业级 query 规划：为本模块提出 ${maxQueries} 条以内的检索词，优先"品类/行业/政策/可比公司"等高内容量方向（小公司本身搜不到），人物类需带知名机构强消歧。\n` +
-        `\n# 资料（BP + 补充）\n${cap(bpText)}\n\n# 公司锚点\n公司：${anchors.companyName}｜品类：${anchors.category || anchors.sector}｜创始人：${anchors.founders.join('、')}` +
+        `\n# 资料（上传材料全文：BP / 财务模型 / 访谈 / 备忘录等，非仅 BP）\n${cap(bpText, capChars)}\n\n# 公司锚点\n公司：${anchors.companyName}｜品类：${anchors.category || anchors.sector}｜创始人：${anchors.founders.join('、')}` +
         `\n\n【硬性约束】各字段 value 文本内部不要使用英文双引号 "（需要时用中文「」）；${withData ? 'data 若填必须是转义正确的合法 JSON，拿不准宁可省略 data。' : '本次不要输出 data 字段，只填 value 文本。'}`,
       temperature: 0.2,
       maxTokens: 1600,

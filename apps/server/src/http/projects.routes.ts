@@ -7,6 +7,7 @@ import { uid } from '../lib';
 import { storage } from '../storage';
 import { guessKind, humanSize } from '../storage/parser';
 import { ingestSource } from '../storage/vision';
+import { estimateTokens } from '../runtime/tokens';
 import { refreshFactCard } from '../runtime/orchestrator';
 import { eventHub } from '../events/hub';
 import { config } from '../config';
@@ -23,6 +24,16 @@ app.use('*', trackActions);
 /** 后台解析上传文件（图片型走 GLM-4V）：完成后更新状态 + 广播 + 重建档案卡 */
 async function parseSourceAsync(id: string, projectId: string, buf: Buffer, name: string): Promise<void> {
   const { text, status } = await ingestSource(buf, name);
+  // 解析诊断（前置日志）：每份文件解析出多少 token；大文件却近零 token → 疑似扫描件/图片型，AI 看不见其内容。
+  const tokens = text ? estimateTokens(text) : 0;
+  const kb = Math.round(buf.length / 1024);
+  if (status === 'parsed' && tokens < 50 && kb > 100) {
+    // eslint-disable-next-line no-console
+    console.warn(`[parse] ⚠️ 「${name}」${kb}KB 仅解析出 ${tokens} tok —— 疑似扫描件/图片型，AI 将看不到其内容（需 OCR/视觉，后续优化）`);
+  } else {
+    // eslint-disable-next-line no-console
+    console.log(`[parse] 「${name}」${kb}KB → ${tokens} tok（${status}）`);
+  }
   await db.update(schema.sources).set({ parseStatus: status, parsedText: text || null }).where(eq(schema.sources.id, id));
   const [s] = await db.select().from(schema.sources).where(eq(schema.sources.id, id)).limit(1);
   if (s) await eventHub.emit({ type: 'source.updated', projectId, source: toSourceDTO(s), at: new Date().toISOString() });

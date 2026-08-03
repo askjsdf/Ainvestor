@@ -117,6 +117,7 @@ export async function runBackgroundCheck(projectId: string, model: LanguageModel
     await mapLimit(MODULE_KEYS, 4, async (key) => {
       const block = await runModuleAgent({
         moduleKey: key, bpText, anchors, search: makeSearchFor(key, anchors), model, maxQueries: config.search.maxPerModule,
+        capChars: config.ctx.overviewChars,
         onStep: (s) => emitProgress(projectId, key, s),
       }).catch((err): OverviewModule => ({ key, status: 'error', version: 1, updatedAt: now(), error: (err as Error).message, fields: {} }));
       modules[key] = block;            // 不同 key，无写冲突
@@ -172,6 +173,7 @@ export async function refreshOverviewModules(
     const block = await runModuleAgent({
       moduleKey: key, bpText, anchors, search: makeSearchFor(key, anchors), model, focus,
       maxQueries: config.search.maxPerModule, version: (prev.modules[key]?.version ?? 0) + 1,
+      capChars: config.ctx.overviewChars,
       onStep: (s) => emitProgress(projectId, key, s),
     }).catch((err): OverviewModule => ({ key, status: 'error', version: (prev.modules[key]?.version ?? 0) + 1, updatedAt: now(), error: (err as Error).message, fields: {} }));
     modules[key] = block;

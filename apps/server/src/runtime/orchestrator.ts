@@ -25,7 +25,7 @@ import {
   stageIndex,
   stageTitle,
 } from '@ainvestor/shared';
-import { createModel, directorPlan, directorKeywordFallback, decideAgentAction, generateFactCard, type ComposedStep, type DirectorPlan, type AgentAction } from '@ainvestor/agents';
+import { createModel, directorPlan, directorKeywordFallback, decideAgentAction, runAgentChat, generateFactCard, type ComposedStep, type DirectorPlan, type AgentAction } from '@ainvestor/agents';
 import { eventHub } from '../events/hub';
 import { db, schema } from '../db';
 import { config } from '../config';
@@ -35,6 +35,7 @@ import { enterProjectCtx } from '../analytics/costctx';
 import { WorkflowRunner, type RunnerOpts } from './runner';
 import { ensureTeamConversation, ensurePrivateConversation, getConversation } from './conversations';
 import { buildProjectContext, loadSourcesText, loadRefsText, loadProjectRow } from './context';
+import { capToTokens } from './tokens';
 import { runBackgroundCheck, refreshOverviewModules } from './overview';
 import { advanceStage, gotoStage, stageGateReason, setStageCursor, stageHasArtifact } from './pipeline';
 import { startResearchPlan, runResearchReport, runResearchReportAuto, getPendingResearch, startDueDiligencePlan, confirmDueDiligence, runDueDiligenceAuto } from './research';
@@ -247,7 +248,7 @@ export async function confirmDueDiligenceRun(
 ): Promise<void> {
   if (!_model || isBusy(projectId)) return;
   const model = _model;
-  await withRun(projectId, 'due_diligence', () => confirmDueDiligence(projectId, model, confirmed));
+  await withRun(projectId, 'due_diligence', () => confirmDueDiligence(projectId, model, confirmed), { timeoutMs: DUE_DILIGENCE_TIMEOUT_MS });
 }
 
 /** 「5 Tab 计划卡」重新规划：带调整意见重出 5 份计划 */
@@ -355,6 +356,12 @@ async function runStageAuto(projectId: string, stage: string): Promise<void> {
 
 /** 一键全流程整体超时（默认 40min，覆盖多阶段串行；可用 env 调整） */
 const FULL_PIPELINE_TIMEOUT_MS = Number(process.env.FULL_PIPELINE_TIMEOUT_MS ?? 40 * 60 * 1000);
+
+/**
+ * 尽调整体超时：5 位专家串行深研，默认 8min 太紧（财务排最后常被切）。
+ * 【过渡值】先给 30min 让诊断重跑能完整跑完财务专家、采集真实时延；最终值待拿到数据后在方案里定。
+ */
+const DUE_DILIGENCE_TIMEOUT_MS = Number(process.env.DUE_DILIGENCE_TIMEOUT_MS ?? 30 * 60 * 1000);
 
 export async function runFullPipeline(projectId: string): Promise<void> {
   enterProjectCtx(projectId);
@@ -638,7 +645,14 @@ async function expertReplyInTeam(
     if (action.kind === 'write_report') {
       await produceReportFromChat(projectId, convId, agentId, action);
     } else {
-      await streamAgentMessage(projectId, convId, agentId, action.text);
+      // 路由到「回话」→ 用纯文本生成完整答案（不受工具参数长度限制，可长可流式）
+      const answer = await runAgentChat({
+        agentId, projectId, project: cx.project,
+        sourcesText: capToTokens(cx.sourcesText, config.ctx.chatSourcesTokens).text, // 限流：全量灌入会中断连接
+        userMessage: refsText ? `${userText}\n\n# 用户引用的内容\n${refsText}` : userText,
+        history: cx.historyText, extraContext: cx.reportsText, contextLabel: '团队群聊',
+      }, _model, 6000);
+      await streamAgentMessage(projectId, convId, agentId, answer);
     }
   } catch (err) {
     console.error('[orchestrator] expertReplyInTeam failed:', err);
@@ -728,7 +742,14 @@ export async function handlePrivateMessage(
     if (action.kind === 'write_report') {
       await produceReportFromChat(projectId, convId, agentId, action);
     } else {
-      await streamAgentMessage(projectId, convId, agentId, action.text);
+      // 路由到「回话」→ 用纯文本生成完整答案（不受工具参数长度限制，可长可流式）
+      const answer = await runAgentChat({
+        agentId, projectId, project: cx.project,
+        sourcesText: capToTokens(cx.sourcesText, config.ctx.chatSourcesTokens).text, // 限流：全量灌入会中断连接
+        userMessage: refsText ? `${text}\n\n# 用户引用的内容\n${refsText}` : text,
+        history: cx.historyText, extraContext: cx.reportsText, contextLabel: '与你的私聊',
+      }, _model, 6000);
+      await streamAgentMessage(projectId, convId, agentId, answer);
     }
   } catch (err) {
     console.error('[orchestrator] handlePrivateMessage failed:', err);

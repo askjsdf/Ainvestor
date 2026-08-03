@@ -58,12 +58,19 @@ export function wrapModelForCost(model: LanguageModelV1 | null): LanguageModelV1
         return params;
       },
       wrapGenerate: async ({ doGenerate }) => {
+        const t0 = Date.now();
         const r = await doGenerate();
+        const ms = Date.now() - t0;
         const u = r.usage;
         if (u) {
           const prompt = u.promptTokens ?? 0;
           const completion = u.completionTokens ?? 0;
           void track('llm.usage', { projectId: currentProjectId(), props: { prompt, completion, total: prompt + completion } });
+          // 诊断埋点（前置2/3）：每次 LLM 调用的真实输入/输出 token + 耗时。
+          // 用于校准上下文预算与超时（输入越大越慢），设计完可下线或收敛为采样。
+          const ts = new Date().toISOString().slice(11, 19);
+          // eslint-disable-next-line no-console
+          console.log(`[llm-perf ${ts}] in=${prompt} out=${completion} tok · ${ms}ms · proj=${currentProjectId() ?? '-'}`);
         }
         return r;
       },

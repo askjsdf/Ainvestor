@@ -258,14 +258,17 @@ async function runAgentStep(
       await emitStatus(projectId, agentId, 'done', '（无 LLM，跳过）', 100);
       return;
     }
+    const t0 = Date.now(); // 诊断埋点（前置2）：单专家端到端耗时，用于设计尽调超时（5 专家串行 × 单专家耗时）
     try {
       // 统一走 deep research 引擎（自动规划，无计划卡；refreshProject 在引擎内）
       const { runResearchReportAuto } = await import('./research');
       const report = await runResearchReportAuto(projectId, model, agentId, { overrides: { focus: step.focus }, runId });
+      // eslint-disable-next-line no-console
+      console.log(`[expert-perf ${new Date().toISOString().slice(11, 19)}] ${agentId} 完成 · ${Math.round((Date.now() - t0) / 1000)}s`);
       await emitChat(projectId, agentId, report.conclusion ?? `${AGENTS[agentId].roleCh}分析完成。`);
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.error(`[runner] agent ${agentId} failed:`, err);
+      console.error(`[runner] agent ${agentId} failed（${Math.round((Date.now() - t0) / 1000)}s）:`, err);
       await emitStatus(projectId, agentId, 'error', '分析失败', 0);
     }
   };

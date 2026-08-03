@@ -200,7 +200,9 @@ export async function runAgentChat(
   const { agentId, project, sourcesText, userMessage, history, extraContext, contextLabel } = ctx;
   const system = PROMPTS[agentId];
 
-  const src = sourcesText.trim().slice(0, 3000) || '（暂无已解析资料）';
+  // sourcesText 已由上游 loadSourcesText 按 token 预算 + 逐文件公平配额裁好，直接整体注入
+  // （不再硬砍 3000 字符——否则财务模型等靠后大文件看不到，无法回答"分析财务"这类问题）。
+  const src = sourcesText.trim() || '（暂无已解析资料）';
   const historyBlock = history?.trim()
     ? `\n# ${contextLabel ?? '对话历史'}（供你理解上下文，越靠后越新）\n${history.trim().slice(-4000)}\n`
     : '';
@@ -311,7 +313,7 @@ ${src}
 // ─── Agentic：agent 自主决定 回话 / 产出报告（含 AI 判断版本） ────────────────────
 
 export type AgentAction =
-  | { kind: 'reply'; text: string }
+  | { kind: 'reply'; text?: string } // text 可选：路由到「回话」后，完整答案由 runAgentChat 单独生成（纯文本，不受工具参数长度限制）
   | { kind: 'write_report'; title: string; focus?: string; supersedesId?: string };
 
 export interface DecideCtx {
@@ -345,8 +347,9 @@ export async function decideAgentAction(ctx: DecideCtx, model: LanguageModelV1):
       toolChoice: 'required',
       tools: {
         reply: tool({
-          description: '【默认】口头回答用户的提问/咨询/观点征询（不产出可保存文档）。拿不准用哪个工具时，一律用 reply。',
-          parameters: z.object({ text: z.string().describe('你的回答内容') }),
+          description:
+            '【默认】口头回答用户的提问/咨询/观点征询（不产出可保存文档）。你**只需选择此工具表示「将口头回答」，不要在参数里写出完整答案**（完整回答会另行生成，避免长文撑爆工具参数）。拿不准用哪个工具时，一律用 reply。',
+          parameters: z.object({}),
         }),
         write_report: tool({
           description:
@@ -387,11 +390,13 @@ ${reportsText ? `\n# 团队已有报告（完整）\n${reportsText}\n` : ''}${hi
     if (call?.toolName === 'write_report') {
       return { kind: 'write_report', title: call.args.title, focus: call.args.focus, supersedesId: call.args.supersedesId };
     }
-    if (call?.toolName === 'reply') return { kind: 'reply', text: call.args.text };
+    // reply（或未识别）→ 只返回路由决定，完整答案交给 runAgentChat 生成
+    return { kind: 'reply' };
   } catch (err) {
     console.error('[agent] decideAgentAction failed:', err);
   }
-  return { kind: 'reply', text: '我理解了，请问你具体想了解哪方面？' };
+  // 失败也回退到「回话」路由（答案仍由 runAgentChat 生成，不再是套话兜底）
+  return { kind: 'reply' };
 }
 
 // ─── 二次综合产出：投资备忘录(memo) / 演示文稿(deck) ───────────────────────────

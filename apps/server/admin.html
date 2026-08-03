@@ -197,13 +197,19 @@ async function renderOps(){
     const busyRows=(h.busy||[]).length
       ? h.busy.map(b=>{const slow=b.runningMs>5*60*1000;return '<tr><td>'+esc(b.kind)+'</td><td class="'+(slow?'':'muted')+'">'+Math.round(b.runningMs/1000)+' 秒'+(slow?' ⚠️卡很久了':'')+'</td><td class="muted">'+esc(b.projectId)+'</td></tr>'}).join('')
       : '<tr><td colspan="3" class="muted">当前无运行</td></tr>';
+    // 上下文用量（P3）：预算配置 + 最近若干次注入画像（截断=资料被切，需关注）
+    const cx=h.ctx||{}, cb=cx.budget||{};
+    const ctxRows=(cx.recent||[]).map(s=>{const bad=(s.truncated||0)>0;const pct=cb.contextTokens?Math.round((s.tokens||0)/cb.contextTokens*100):0;return '<tr><td>'+esc(s.section)+'</td><td>'+(s.tokens||0).toLocaleString()+' / '+(s.budget||0).toLocaleString()+' <span class="muted">('+pct+'% 窗口)</span></td><td>'+(s.files!=null?s.files:'—')+'</td><td>'+(bad?'<span class="tag low">切了 '+s.truncated+'</span>':'<span class="tag ok">0</span>')+'</td><td class="muted">'+fmt(s.at)+'</td></tr>'}).join('')
+      || '<tr><td colspan="5" class="muted">暂无上下文用量样本（跑一次分析后出现）</td></tr>';
     $('view').innerHTML=
       kg('运行健康（近 24h）',[['总运行',r.total||0],['成功',r.done||0,'g'],['失败',r.failed||0,(r.failed>0?'r':'')],['超时',r.timeout||0,(r.timeout>0?'r':'')],['用户停止',r.stopped||0,'a'],['失败率',(r.failRate||0)+'%',(r.failRate>10?'r':'g')]])
       +kg('报告失败',[['近24h',h.reportsFailed24h||0,(h.reportsFailed24h>0?'r':'')],['近7天',h.reportsFailed7d||0,(h.reportsFailed7d>0?'a':'')]])
       +'<h2 class="sec">外部依赖（近 24h）</h2><div class="card pad" style="overflow-x:auto"><table><thead><tr><th>服务</th><th>调用次数</th><th>错误次数</th></tr></thead><tbody>'+extRows+'</tbody></table></div>'
       +'<h2 class="sec">外部余额</h2><div class="card pad" style="overflow-x:auto"><table><thead><tr><th>服务</th><th>余额</th><th>备注</th><th>更新时间</th></tr></thead><tbody>'+balRows+'</tbody></table></div>'
       +'<h2 class="sec">当前在跑</h2><div class="card pad" style="overflow-x:auto"><table><thead><tr><th>阶段</th><th>已运行</th><th>项目</th></tr></thead><tbody>'+busyRows+'</tbody></table></div>'
-      +'<div class="muted" style="margin-top:10px;font-size:12px">数据生成于 '+fmt(h.generatedAt)+' · 余额每 10 分钟探测一次</div>';
+      +kg('上下文预算（token · 窗口 '+((cb.contextTokens||0).toLocaleString())+'）',[['资料',(cb.sourcesTokens||0).toLocaleString()],['报告',(cb.reportsTokens||0).toLocaleString()],['历史',(cb.historyTokens||0).toLocaleString()],['档案卡',(cb.factCardTokens||0).toLocaleString()],['逐文件保底',(cb.perSourceFloorTokens||0).toLocaleString()]])
+      +'<h2 class="sec">上下文用量（最近 30 次注入）</h2><div class="card pad" style="overflow-x:auto"><table><thead><tr><th>段</th><th>注入 / 预算</th><th>文件数</th><th>截断</th><th>时间</th></tr></thead><tbody>'+ctxRows+'</tbody></table></div>'
+      +'<div class="muted" style="margin-top:10px;font-size:12px">数据生成于 '+fmt(h.generatedAt)+' · 余额每 10 分钟探测一次 · 「截断」非 0 = 有资料因预算被切，需关注</div>';
   }catch(e){$('view').innerHTML='<div class="err" style="padding:40px 0">加载失败：'+esc(e.message||e)+'</div>'}
 }
 

@@ -7,6 +7,7 @@ import { AGENTS, parseConversationId, stageTitle, type AgentId } from '@ainvesto
 import { db, schema } from '../db';
 import { getBalances } from '../runtime/opsProbe';
 import { busySnapshot } from '../runtime/runLifecycle';
+import { recentCtx, ctxBudgetOverview } from '../runtime/ctxObs';
 
 const DAY = 24 * 60 * 60 * 1000;
 const num = (v: unknown) => Number(v ?? 0);
@@ -59,6 +60,8 @@ export async function getOverview() {
     creditsSpent: num(creditsRow?.spent), creditsGranted: num(creditsRow?.granted),
     gateBlocks7d,
     totalTokens: num(tokRow?.t), wechatCalls,
+    // 上下文用量观测（P3）：当前预算配置 + 最近若干次上下文注入画像（含截断计数）
+    ctx: { budget: ctxBudgetOverview(), recent: recentCtx(30) },
   };
 }
 

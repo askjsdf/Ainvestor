@@ -281,9 +281,11 @@ export async function runResearchReport(
       onStep,
     );
     await eventHub.emit({ type: 'agent.status', projectId, agentId, status: 'writing', latestOutput: '撰写报告…', progress: 70, at: now() });
-    // 写作期注入 BP 全文（带页码），保证 grounding；search_sources 在执行期已做补充
+    // 写作期注入资料全文（带页码），保证 grounding；search_sources 在执行期已做补充。
+    // 不再二次截断：bp 已由 loadSourcesText 按 token 预算 + 逐文件公平配额裁好（P0），
+    // 直接整体传入，避免在 36K 之上再砍 16K 把财务/访谈等靠后文件切没。
     const bp = await loadSourcesText(projectId);
-    const w = await writeReport(model, { goal, plan, findings: exec.findings, references: refs.list(), budget: goal.budget, sourcesText: bp.slice(0, 16000) }, onStep);
+    const w = await writeReport(model, { goal, plan, findings: exec.findings, references: refs.list(), budget: goal.budget, sourcesText: bp }, onStep);
     // 剪枝 + 重排：只保留正文引用到的外部来源，并把 [20][22][45] 重排成 [1][2][3]（正文与列表同步）
     const { markdown, references } = renumberCitations(w.markdown, refs.list());
     const internalRefs = buildInternalRefs(markdown, bp);

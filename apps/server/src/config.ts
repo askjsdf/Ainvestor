@@ -54,6 +54,13 @@ export const config = {
     baseURL: process.env.LLM_BASE_URL ?? '',
     /** 每次 LLM 请求硬超时（毫秒），挡连接 stall（稳定性方案 L0.2）。 */
     timeoutMs: Number(process.env.LLM_TIMEOUT_MS ?? 180_000),
+    /**
+     * 模型上下文窗口（token）。上下文预算管理的地基（P1）。
+     * DeepSeek V4 架构支持 1M / 输出 384K。工作窗口默认取 256K：
+     * 实测多文件项目语料可达 ~147K（见多文件案例），128K 装不下 → 提到 256K 才能「全灌不截」；
+     * 暂不上 1M（更慢更贵、且需确认 API 真开放）。可用 env 调整。
+     */
+    contextTokens: Number(process.env.LLM_CONTEXT_TOKENS ?? 256_000),
   },
   /**
    * 备用 LLM（稳定性方案 L2.1）：主模型调用失败（供应商 4xx/5xx、网络、非中止类超时）时自动切到它。
@@ -68,14 +75,23 @@ export const config = {
     timeoutMs: Number(process.env.LLM_FALLBACK_TIMEOUT_MS ?? process.env.LLM_TIMEOUT_MS ?? 180_000),
   },
   /**
-   * 上下文注入预算（字符数）。质量优先、吃满模型窗口；按需用 env 调高。
-   * 默认按 DeepSeek ~64K tokens 窗口保守配置（中文约 1~1.5 字/token，预留输出与人设开销）。
-   * 确认模型窗口更大（如 128K）后，可把各项 env 调高。
+   * 上下文注入预算（**token**，P1 起从字符改为 token 制，与 llm.contextTokens 对齐）。
+   * 分层分配：各段独立封顶；单次最重调用（如 Memo 综合）约 sources+reports+factCard，
+   * 远小于 128K 窗口。质量优先、吃满窗口；按需用 env 调整。
+   * 参考：128K × 0.7 安全系数 ≈ 90K 可用输入 token，足以容纳下列各项之和 + 输出预留。
    */
   ctx: {
-    sourcesChars: Number(process.env.CTX_SOURCES_CHARS ?? 36000), // 上传资料全文注入上限
-    reportsChars: Number(process.env.CTX_REPORTS_CHARS ?? 18000), // 已有报告全文注入上限
-    historyChars: Number(process.env.CTX_HISTORY_CHARS ?? 14000), // 对话历史注入上限
-    factCardChars: Number(process.env.CTX_FACTCARD_CHARS ?? 4000), // 项目档案卡上限（常驻）
+    sourcesTokens: Number(process.env.CTX_SOURCES_TOKENS ?? 120_000), // 上传资料注入上限（多文件公平分配）：容纳去重后 ~113K 语料全灌
+    reportsTokens: Number(process.env.CTX_REPORTS_TOKENS ?? 16_000), // 已有报告注入上限
+    historyTokens: Number(process.env.CTX_HISTORY_TOKENS ?? 8_000), // 对话历史注入上限
+    factCardTokens: Number(process.env.CTX_FACTCARD_TOKENS ?? 3_000), // 项目档案卡上限（常驻）
+    // 逐文件保底 token：多文件时每份至少注入这么多，杜绝「后传文件（财务/访谈）被整段切掉」。
+    perSourceFloorTokens: Number(process.env.CTX_PER_SOURCE_FLOOR_TOKENS ?? 3_000),
+    // 背景调查(overview)每模块注入的资料字符上限。原硬编码 30K 太小 → 靠后的财务表被漏掉、报"未披露"。
+    // 提到 220K 字符（≈ 覆盖去重后 ~113K token 全语料）；注意每模块都注入一次，会显著增加背景调查耗时/成本，需观测。
+    overviewChars: Number(process.env.CTX_OVERVIEW_CHARS ?? 220_000),
+    // 专家私聊/群聊注入的资料 token 上限。**不可用全量**：实测把 ~113K token 灌进单次 chat 会让请求过大、
+    // 连接被中断（undici terminated）。40K 已实测稳定返回，且配合「高优先文件前置」能覆盖财务模型等关键材料。
+    chatSourcesTokens: Number(process.env.CTX_CHAT_SOURCES_TOKENS ?? 40_000),
   },
 };

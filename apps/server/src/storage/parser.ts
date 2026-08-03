@@ -74,7 +74,17 @@ export async function parseFile(buf: Buffer, name: string): Promise<string> {
     }
     if (n.endsWith('.xlsx') || n.endsWith('.xls') || n.endsWith('.csv')) {
       const wb = XLSX.read(buf, { type: 'buffer' });
-      return wb.SheetNames.map((s) => `# ${s}\n${XLSX.utils.sheet_to_csv(wb.Sheets[s])}`).join('\n\n').trim();
+      // 每个 sheet 加结构化表头（名称 + 行列规模），让 LLM 知道表的量级与结构，
+      // 便于财务表这类结构化数据被正确理解与检索（P2）。
+      return wb.SheetNames.map((s) => {
+        const ws = wb.Sheets[s];
+        const ref = ws['!ref'];
+        const dim = ref ? XLSX.utils.decode_range(ref) : null;
+        const rows = dim ? dim.e.r - dim.s.r + 1 : 0;
+        const cols = dim ? dim.e.c - dim.s.c + 1 : 0;
+        const csv = XLSX.utils.sheet_to_csv(ws);
+        return `# 工作表：${s}（${rows} 行 × ${cols} 列）\n${csv}`;
+      }).join('\n\n').trim();
     }
     if (n.endsWith('.docx')) return (await mammoth.extractRawText({ buffer: buf })).value.trim();
     if (n.endsWith('.doc')) {

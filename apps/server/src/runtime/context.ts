@@ -8,10 +8,50 @@ import { AGENTS, renderNotesForContext, type AgentId, type NoteItem } from '@ain
 import { db, schema } from '../db';
 import { config } from '../config';
 import { getInvestmentPrefs, renderPrefsForContext } from './prefs';
+import { estimateTokens, capToTokens, fairShare } from './tokens';
+import { recordCtx, recordSourcesDetail } from './ctxObs';
 
-function cap(s: string, n: number): string {
-  if (s.length <= n) return s;
-  return s.slice(0, n) + '\n…（内容较长，已按上下文预算截断；如需更全请提高 CTX_*_CHARS）';
+/** 按 token 预算裁剪，超出则追加截断提示。 */
+function capTok(s: string, tokenBudget: number): string {
+  const { text, truncated } = capToTokens(s, tokenBudget);
+  return truncated ? text + '\n…（内容较长，已按上下文预算截断；如需更全请提高 CTX_*_TOKENS）' : text;
+}
+
+/** 高优先级文件（财务/访谈等关键材料）给更高保底额度，优先保证进入上下文。 */
+const HIGH_PRIORITY_SOURCE = /财务|财报|营收|利润|现金流|回款|估值|访谈|尽调|纪要|finance|financ|revenue|interview/i;
+function sourceFloor(name: string, base: number): number {
+  return HIGH_PRIORITY_SOURCE.test(name) ? Math.round(base * 2) : base;
+}
+
+/** 取项目全部「已解析」资料（名称 + 全文，未截断），供注入与检索复用。内容完全相同的文件去重。 */
+async function parsedSources(projectId: string): Promise<Array<{ name: string; text: string }>> {
+  const srcs = await db
+    .select()
+    .from(schema.sources)
+    .where(eq(schema.sources.projectId, projectId))
+    .orderBy(asc(schema.sources.createdAt));
+  const parsed = srcs
+    .filter((s) => s.parseStatus === 'parsed' && s.parsedText)
+    .map((s) => ({ name: s.name, text: s.parsedText as string }));
+  // 去重：内容完全相同的文件只留第一份（用户常重复上传，如财务模型 ×2 白占预算）。
+  const seen = new Map<string, string>();
+  const out: Array<{ name: string; text: string }> = [];
+  for (const p of parsed) {
+    const key = `${p.text.length}:${p.text.slice(0, 200)}:${p.text.slice(-200)}`;
+    const dupOf = seen.get(key);
+    if (dupOf) {
+      // eslint-disable-next-line no-console
+      console.log(`[sources] 去重：跳过「${p.name}」（与「${dupOf}」内容相同）`);
+      continue;
+    }
+    seen.set(key, p.name);
+    out.push(p);
+  }
+  // 高优先文件（财务/访谈等关键材料）前置：紧预算场景（如 chat 限流取前 N token）下，
+  // 保证财务模型等落在被保留的部分里，不因上传顺序靠后而漏掉。稳定排序，同优先级保持原顺序。
+  const prio = (name: string) => (HIGH_PRIORITY_SOURCE.test(name) ? 1 : 0);
+  out.sort((a, b) => prio(b.name) - prio(a.name));
+  return out;
 }
 
 export async function loadProjectRow(projectId: string) {
@@ -28,28 +68,50 @@ export function factCardOf(proj: { factCard?: string | null; note?: NoteItem[] |
   const fc = (proj?.factCard ?? '').trim();
   const notes = renderNotesForContext(proj?.note ?? []);
   const parts = [fc, notes].filter(Boolean);
-  return parts.length ? cap(parts.join('\n\n'), config.ctx.factCardChars) : '';
+  return parts.length ? capTok(parts.join('\n\n'), config.ctx.factCardTokens) : '';
 }
 
-/** 全部已解析资料的完整文本（按预算） */
-export async function loadSourcesText(projectId: string, capChars = config.ctx.sourcesChars): Promise<string> {
-  const srcs = await db
-    .select()
-    .from(schema.sources)
-    .where(eq(schema.sources.projectId, projectId))
-    .orderBy(asc(schema.sources.createdAt));
-  const parts = srcs
-    .filter((s) => s.parseStatus === 'parsed' && s.parsedText)
-    .map((s) => `--- 资料：${s.name} ---\n${s.parsedText}`);
-  return parts.length ? cap(parts.join('\n\n'), capChars) : '';
+/**
+ * 全部已解析资料的完整文本（按 token 预算，多文件公平配额）。
+ * 逐文件保底 + 剩余按需分配（见 fairShare）：任何一份文件都不会被整段切掉，
+ * 从根上修「先传 BP 吃满预算、后传财务/访谈被清零」的上下文匮乏 bug。
+ */
+export async function loadSourcesText(projectId: string, capTokens = config.ctx.sourcesTokens): Promise<string> {
+  const parsed = await parsedSources(projectId);
+  if (!parsed.length) return '';
+  const sizes = parsed.map((s) => estimateTokens(s.text));
+  const floors = parsed.map((s) => sourceFloor(s.name, config.ctx.perSourceFloorTokens));
+  const alloc = fairShare(sizes, capTokens, floors);
+  let truncated = 0;
+  let usedTokens = 0;
+  const detail: Array<{ name: string; raw: number; alloc: number; truncated: boolean }> = [];
+  const parts = parsed.map((s, i) => {
+    const r = capToTokens(s.text, alloc[i]);
+    if (r.truncated) truncated++;
+    usedTokens += r.tokens;
+    detail.push({ name: s.name, raw: sizes[i], alloc: r.tokens, truncated: r.truncated });
+    return (
+      `--- 资料：${s.name} ---\n${r.text}` +
+      (r.truncated ? '\n…（本文件较长，已按配额截断；可在对话中检索或提高 CTX_SOURCES_TOKENS）' : '')
+    );
+  });
+  recordCtx({ projectId, section: 'sources', tokens: usedTokens, budget: capTokens, files: parsed.length, truncated });
+  recordSourcesDetail(projectId, detail); // 逐文件配额明细（去重打印），用于验证财务等大文件是否被截
+  return parts.join('\n\n');
+}
+
+/** 检索专用：全部资料全文（不按预算截断），供 search_sources 按需捞回被注入预算截掉的内容。 */
+export async function loadSourcesRawText(projectId: string): Promise<string> {
+  const parsed = await parsedSources(projectId);
+  return parsed.map((s) => `--- 资料：${s.name} ---\n${s.text}`).join('\n\n');
 }
 
 /** 全量已有报告（最新版）的完整文本（按预算）；可按 agentIds 过滤 */
 export async function loadReportsText(
   projectId: string,
-  opts: { agentIds?: AgentId[]; capChars?: number } = {},
+  opts: { agentIds?: AgentId[]; capTokens?: number } = {},
 ): Promise<string> {
-  const capChars = opts.capChars ?? config.ctx.reportsChars;
+  const capTokens = opts.capTokens ?? config.ctx.reportsTokens;
   let rows = await db
     .select()
     .from(schema.reports)
@@ -61,11 +123,11 @@ export async function loadReportsText(
       `## ${AGENTS[r.agentId as AgentId]?.nickname ?? r.agentId}《${r.title}》(v${r.version})\n` +
       `${r.conclusion ? `结论：${r.conclusion}\n` : ''}${r.markdown ?? ''}`,
   );
-  return parts.length ? cap(parts.join('\n\n'), capChars) : '';
+  return parts.length ? capTok(parts.join('\n\n'), capTokens) : '';
 }
 
-/** 某会话的完整对话历史（按字符预算从尾部保留最近内容） */
-export async function loadHistoryText(conversationId: string, capChars = config.ctx.historyChars): Promise<string> {
+/** 某会话的完整对话历史（按 token 预算从尾部保留最近内容） */
+export async function loadHistoryText(conversationId: string, capTokens = config.ctx.historyTokens): Promise<string> {
   const rows = await db
     .select()
     .from(schema.chatMessages)
@@ -82,13 +144,14 @@ export async function loadHistoryText(conversationId: string, capChars = config.
       return `${who}：${r.content}`;
     })
     .filter((l) => l.trim().length > 3);
-  // 从最近往前累计到预算，保证保留最新对话
+  // 从最近往前累计到 token 预算，保证保留最新对话
   const kept: string[] = [];
   let total = 0;
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (total + lines[i].length > capChars && kept.length) break;
+    const t = estimateTokens(lines[i]);
+    if (total + t > capTokens && kept.length) break;
     kept.unshift(lines[i]);
-    total += lines[i].length;
+    total += t;
   }
   return kept.join('\n');
 }
