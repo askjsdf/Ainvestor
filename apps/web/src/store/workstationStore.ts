@@ -15,6 +15,7 @@ import type {
   AgentEvent,
   AgentId,
   Unsubscribe,
+  ResearchThinkingBlock,
 } from '@ainvestor/shared';
 import { AGENT_LIST, DUE_DILIGENCE_SUBSTEPS, parseConversationId } from '@ainvestor/shared';
 import { client } from '@/services';
@@ -182,6 +183,13 @@ interface WorkstationState {
 }
 
 let unsub: Unsubscribe | null = null;
+/**
+ * 进入项目的单调递增令牌：每次 enter 自增并记录本次令牌，await 之后若已不是最新令牌，
+ * 说明本次 enter 已被后续 enter 取代（切项目 / StrictMode 双调 / HMR 重进）→ 直接作废，
+ * 既不写陈旧数据也不建重复订阅。比按 projectId 比较更严格：能挡住"同一项目被重复 enter"导致的双订阅
+ * （双订阅会让 research.thinking 等事件被投递两遍 → 思考块重复）。
+ */
+let enterToken = 0;
 
 /** 把整片消息按会话分桶（团队 / 私聊 / 自定义群聊） */
 function bucketize(projectId: string, msgs: ChatMessage[]): {
@@ -226,6 +234,7 @@ export const useWorkstationStore = create<WorkstationState>()(
     autoPipeline: false,
 
     enter: async (projectId) => {
+      const myToken = ++enterToken;
       unsub?.();
       set((s) => {
         s.loading = true;
@@ -261,6 +270,10 @@ export const useWorkstationStore = create<WorkstationState>()(
         client.getNotes(projectId),
       ]);
 
+      // 防串扰 + 防双订阅：await 期间若已有更晚的 enter（切项目 / StrictMode 双调 / HMR），
+      // 本次令牌即过期 → 这批数据是陈旧的，直接作废，既不写入也不订阅。
+      if (myToken !== enterToken) return;
+
       const { teamChat, privateChats, customChats } = bucketize(projectId, chat);
 
       set((s) => {
@@ -288,6 +301,8 @@ export const useWorkstationStore = create<WorkstationState>()(
         s.loading = false;
       });
 
+      // close-before-overwrite：赋新订阅前先关旧的，杜绝订阅泄漏（双 WS → 事件重复投递）。
+      unsub?.();
       unsub = client.subscribe(projectId, (e) => get().handleEvent(e));
     },
 
@@ -562,6 +577,9 @@ export const useWorkstationStore = create<WorkstationState>()(
 
     // ============== 事件归约（后端如何驱动前端） ==============
     handleEvent: (e) => {
+      // 防串扰（纵深防御）：只处理当前项目的事件。正常每个 WS 只订到本项目，
+      // 但切换项目的竞态下可能有旧订阅残留，外来事件必须丢弃，绝不写进当前项目。
+      if (e.projectId && e.projectId !== get().projectId) return;
       // 固定流程游标变更 → 重拉项目元数据（含 currentStage）
       if (e.type === 'stage.changed') {
         void get().refreshProjectMeta();
@@ -641,8 +659,13 @@ export const useWorkstationStore = create<WorkstationState>()(
       // Deep research：思考块（Gemini 式）实时到达
       if (e.type === 'research.thinking') {
         set((s) => {
+          // 去重：思考块是完整单元（title+text 唯一），同内容再次到达=重复投递
+          // （双订阅 / HMR 重连 / event_log replay 都可能造成）→ 丢弃，避免思考块重复。
+          const dup = (arr: ResearchThinkingBlock[]) =>
+            arr.some((b) => b.title === e.block.title && b.text === e.block.text);
           // 单阶段深研：走 research 卡
           if (s.research.phase !== 'idle') {
+            if (dup(s.research.thinking)) return;
             s.research.thinking.push(e.block);
             return;
           }
@@ -653,6 +676,7 @@ export const useWorkstationStore = create<WorkstationState>()(
               s.dd.thinking = [];
               s.dd.feed = [];
             }
+            if (dup(s.dd.thinking)) return;
             s.dd.thinking.push(e.block);
           }
         });
