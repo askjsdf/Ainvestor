@@ -109,9 +109,44 @@ const isCite = (s: string) => /^(〔|【|\[\d)/.test(s);
 type Block =
   | { type: 'heading'; depth: number; text: string }
   | { type: 'para'; text: string }
+  | { type: 'quote'; text: string }
   | { type: 'list'; ordered: boolean; items: string[] }
   | { type: 'table'; header: string[]; rows: string[][] }
   | { type: 'code'; text: string };
+
+const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+/**
+ * 把「行内罗列挤成一段」的密集段落拆成 引导语 + 清单项，提升可读性（C 杠杆，全报告受益）。
+ * 只在明显是有序罗列时触发：圈码 ①②③（≥2 个），或 1) 2) 3) 从 1 起严格递增（≥2 个），否则返回 null。
+ */
+function splitEnum(text: string): { intro: string; items: string[] } | null {
+  const t = text.trim();
+  const sliceAt = (idxs: number[]): { intro: string; items: string[] } => {
+    const items: string[] = [];
+    for (let i = 0; i < idxs.length; i++) {
+      const seg = t.slice(idxs[i], i + 1 < idxs.length ? idxs[i + 1] : t.length).trim();
+      // 去掉开头的序号标记（清单自带项目符号）与结尾的分隔符
+      items.push(seg.replace(/^([①-⑳]|(?:[1-9]|1[0-5])[)）])\s*/, '').replace(/[，、；;]\s*$/, '').trim());
+    }
+    return { intro: t.slice(0, idxs[0]).trim(), items: items.filter(Boolean) };
+  };
+  // A. 圈码 ①②③…（本身有序）
+  const circ = [...t.matchAll(new RegExp(`[${CIRCLED}]`, 'g'))].map((m) => m.index!);
+  if (circ.length >= 2) return sliceAt(circ);
+  // B. 1) 2) 3)…（要求从 1 起严格递增，且标记前是句首/空白/标点，避免误伤 $3B) / p.6-7) 等）
+  const cand: { i: number; n: number }[] = [];
+  const re = /([1-9]|1[0-5])[)）]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(t))) {
+    const before = m.index === 0 ? '' : t[m.index - 1];
+    if (m.index === 0 || /[\s，。；：、（(]/.test(before)) cand.push({ i: m.index, n: Number(m[1]) });
+  }
+  const seq: number[] = [];
+  let expect = 1;
+  for (const c of cand) if (c.n === expect) { seq.push(c.i); expect++; }
+  if (seq.length >= 2) return sliceAt(seq);
+  return null;
+}
 
 function parseBlocks(md: string): Block[] {
   const blocks: Block[] = [];
@@ -123,11 +158,18 @@ function parseBlocks(md: string): Block[] {
         break;
       }
       case 'paragraph': {
-        blocks.push({ type: 'para', text: (tok as Tokens.Paragraph).text });
+        const txt = (tok as Tokens.Paragraph).text;
+        const en = splitEnum(txt); // 密集行内罗列 → 引导语 + 清单（C 杠杆）
+        if (en && en.items.length >= 2) {
+          if (en.intro) blocks.push({ type: 'para', text: en.intro });
+          blocks.push({ type: 'list', ordered: false, items: en.items });
+        } else {
+          blocks.push({ type: 'para', text: txt });
+        }
         break;
       }
       case 'blockquote': {
-        blocks.push({ type: 'para', text: (tok as Tokens.Blockquote).text });
+        blocks.push({ type: 'quote', text: (tok as Tokens.Blockquote).text });
         break;
       }
       case 'list': {
@@ -226,15 +268,23 @@ const brandImg = (rel: string): { buf: Buffer; w: number; h: number } | null => 
   try { const buf = readFileSync(p); return { buf, w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) }; } catch { return null; }
 };
 
-// 富文本：**加粗** 生效，引用标记（〔…〕/【…】/[n]）弱化为金色小字
+// 背景调查对账状态标签 ⟦印证⟧ 等，导出按语义上色（绿/红/灰）
+const STATUS_RE = /(⟦[^⟧]+⟧)/g;
+const STATUS_COLOR_DOCX: Record<string, string> = { 印证: WD.good, 矛盾: WD.bad, 缺口: WD.faint, '仅BP': WD.sub, 外部补充: WD.warn };
+
+// 富文本：**加粗** 生效，引用标记（〔…〕/【…】/[n]）弱化为金色小字，⟦状态⟧ 语义上色
 function wRuns(text: string, size = 21, color = WD.ink): TextRun[] {
   const out: TextRun[] = [];
-  for (const seg of String(text).split(CITE_RE).filter((s) => s != null && s !== '')) {
-    if (isCite(seg)) { out.push(new TextRun({ text: stripInline(seg), color: WD.goldSoft, size: size - 4 })); continue; }
-    for (const p of seg.split(/(\*\*[^*]+\*\*)/g).filter(Boolean)) {
-      out.push(p.startsWith('**') && p.endsWith('**')
-        ? new TextRun({ text: stripInline(p.slice(2, -2)), bold: true, size, color })
-        : new TextRun({ text: stripInline(p), size, color }));
+  for (const chunk of String(text).split(STATUS_RE).filter((s) => s != null && s !== '')) {
+    const sw = chunk.match(/^⟦([^⟧]+)⟧$/);
+    if (sw) { out.push(new TextRun({ text: sw[1], bold: true, size: size - 3, color: STATUS_COLOR_DOCX[sw[1]] ?? WD.sub })); continue; }
+    for (const seg of chunk.split(CITE_RE).filter((s) => s != null && s !== '')) {
+      if (isCite(seg)) { out.push(new TextRun({ text: stripInline(seg), color: WD.goldSoft, size: size - 4 })); continue; }
+      for (const p of seg.split(/(\*\*[^*]+\*\*)/g).filter(Boolean)) {
+        out.push(p.startsWith('**') && p.endsWith('**')
+          ? new TextRun({ text: stripInline(p.slice(2, -2)), bold: true, size, color })
+          : new TextRun({ text: stripInline(p), size, color }));
+      }
     }
   }
   return out.length ? out : [new TextRun({ text: '', size, color })];
@@ -308,9 +358,18 @@ function blocksToDocx(md: string): (Paragraph | Table)[] {
         ? wHeading(b.text, 29)
         : new Paragraph({ spacing: { before: 160, after: 60 }, children: [new TextRun({ text: stripInline(b.text), bold: true, size: 24, color: WD.ink })] }));
     } else if (b.type === 'para') {
-      out.push(new Paragraph({ spacing: { after: 130, line: 300 }, alignment: AlignmentType.JUSTIFIED, children: wRuns(b.text) }));
+      // A：加大段间距(130→190)与行距(300→330)，给正文呼吸感
+      out.push(new Paragraph({ spacing: { after: 190, line: 330 }, alignment: AlignmentType.JUSTIFIED, children: wRuns(b.text) }));
+    } else if (b.type === 'quote') {
+      // 次级内容（如背景调查的「外部核验」）：左缩进 + 浅色 + 金色左边条，弱化为辅助视角
+      out.push(new Paragraph({
+        spacing: { after: 190, line: 330 },
+        indent: { left: 300 },
+        border: { left: { style: BorderStyle.SINGLE, size: 14, color: WD.goldSoft, space: 10 } },
+        children: wRuns(b.text, 21, WD.sub),
+      }));
     } else if (b.type === 'list') {
-      b.items.forEach((it) => out.push(new Paragraph({ spacing: { after: 50 }, indent: { left: 280, hanging: 190 }, children: [new TextRun({ text: '•  ', color: WD.gold, size: 21 }), ...wRuns(it)] })));
+      b.items.forEach((it) => out.push(new Paragraph({ spacing: { after: 90, line: 320 }, indent: { left: 300, hanging: 210 }, children: [new TextRun({ text: '•  ', color: WD.gold, size: 21 }), ...wRuns(it)] })));
     } else if (b.type === 'code') {
       out.push(new Paragraph({ children: [new TextRun({ text: b.text, font: 'Courier New', size: 18, color: WD.sub })] }));
     } else if (b.type === 'table') {
@@ -557,18 +616,26 @@ function renderPdf(docs: Document[], projectName: string): Promise<Buffer> {
             doc.x = M; doc.moveDown(0.25);
           } else if (b.type === 'para') {
             ensure(22);
-            drawCiteText(doc, FT, b.text, M, { width: CW, align: 'justify', lineGap: 3.5, size: 10.5, color: BRAND.ink });
-            doc.x = M; doc.moveDown(0.35);
+            // A：行距 3.5→4.5、段后 0.35→0.55，给正文呼吸感
+            drawCiteText(doc, FT, b.text, M, { width: CW, align: 'justify', lineGap: 4.5, size: 10.5, color: BRAND.ink });
+            doc.x = M; doc.moveDown(0.55);
+          } else if (b.type === 'quote') {
+            // 次级内容（如背景调查「外部核验」）：左缩进 + 浅色 + 金色左边条
+            ensure(24);
+            const qy = doc.y;
+            drawCiteText(doc, FT, b.text, M + 16, { width: CW - 16, align: 'justify', lineGap: 4.5, size: 10.5, color: BRAND.sub });
+            doc.rect(M + 2, qy, 2.5, Math.max(10, doc.y - qy)).fill(BRAND.goldSoft);
+            doc.fillColor(BRAND.ink); doc.x = M; doc.moveDown(0.55);
           } else if (b.type === 'list') {
             b.items.forEach((it) => {
               ensure(18);
               const y = doc.y;
-              doc.fillColor(BRAND.gold).font(FT).fontSize(10.5).text('•', M + 4, y, { lineBreak: false });
+              doc.fillColor(BRAND.gold).font(FT).fontSize(10.5).text('•', M + 6, y, { lineBreak: false });
               doc.y = y;
-              drawCiteText(doc, FT, it, M + 18, { width: CW - 18, align: 'left', lineGap: 3, size: 10.5, color: BRAND.ink });
-              doc.x = M; doc.moveDown(0.2);
+              drawCiteText(doc, FT, it, M + 20, { width: CW - 20, align: 'left', lineGap: 4, size: 10.5, color: BRAND.ink });
+              doc.x = M; doc.moveDown(0.32);
             });
-            doc.moveDown(0.2);
+            doc.moveDown(0.3);
           } else if (b.type === 'code') {
             doc.fillColor(BRAND.sub).fontSize(9).text(b.text, { width: CW });
             doc.moveDown(0.3);
@@ -652,14 +719,17 @@ function boldText(doc: PDFKit.PDFDocument, FT: string, text: string, x: number, 
 }
 
 // 正文文字：把引用标记（〔…〕/【…】/[n]）弱化为金色小字，其余按正文渲染；用 continued 串接保持同一段
+// 行内切分：引用（〔…〕/【…】/[n]）+ 状态标签 ⟦…⟧
+const INLINE_RE = /(〔[^〕]*〕|【[^】]*】|\[\d+\](?:\s*\[\d+\])*|⟦[^⟧]+⟧)/g;
+const STATUS_COLOR_PDF: Record<string, string> = { 印证: BRAND.good, 矛盾: BRAND.bad, 缺口: BRAND.faint, '仅BP': BRAND.sub, 外部补充: BRAND.warn };
 function drawCiteText(
   doc: PDFKit.PDFDocument, FT: string, text: string, x: number,
   opts: { width: number; align?: 'left' | 'justify'; lineGap?: number; size?: number; color?: string },
 ) {
   const size = opts.size ?? 10.5;
   const color = opts.color ?? BRAND.ink;
-  const segs = String(text).split(CITE_RE).filter((s) => s != null && s !== '');
-  if (segs.length <= 1) {
+  const segs = String(text).split(INLINE_RE).filter((s) => s != null && s !== '');
+  if (segs.length <= 1 && !/^⟦[^⟧]+⟧$/.test(text.trim())) {
     doc.font(FT).fontSize(size).fillColor(color).text(stripInline(text), x, doc.y, { width: opts.width, align: opts.align, lineGap: opts.lineGap });
     return;
   }
@@ -667,7 +737,10 @@ function drawCiteText(
     const last = i === segs.length - 1;
     const runOpts = { width: opts.width, align: opts.align, lineGap: opts.lineGap, continued: !last };
     const pos: number[] = i === 0 ? [x, doc.y] : [];
-    if (isCite(seg)) {
+    const sw = seg.match(/^⟦([^⟧]+)⟧$/);
+    if (sw) {
+      (doc.font(FT).fontSize(size).fillColor(STATUS_COLOR_PDF[sw[1]] ?? BRAND.sub) as any).text(sw[1], ...pos, runOpts);
+    } else if (isCite(seg)) {
       (doc.font(FT).fontSize(size - 2.3).fillColor(BRAND.goldSoft) as any).text(stripInline(seg), ...pos, runOpts);
     } else {
       (doc.font(FT).fontSize(size).fillColor(color) as any).text(stripInline(seg), ...pos, runOpts);
@@ -772,32 +845,38 @@ const OV_MODULES: { key: OverviewModuleKey; label: string; fields: { id: string;
   { key: 'risk', label: '风险', fields: [{ id: 'risks', label: '风险点' }] },
 ];
 const OV_STATUS: Record<string, string> = { verify: '印证', conflict: '矛盾', gap: '缺口', bp: '仅BP', ext: '外部补充' };
-const cell = (s?: string) => humanizeJson(s).replace(/\s+/g, ' ').replace(/\|/g, '/').trim() || '—';
+const clean = (s?: string) => humanizeJson(s).replace(/\s+/g, ' ').trim();
 
-/** 把背景调查总览渲染成一个可导出的 Document（复用统一导出管线） */
+/**
+ * 把背景调查总览渲染成可导出的 Document（复用统一导出管线）。
+ * 排版：每个字段一个全宽分块（字段名 + 语义色状态标签 ⟦…⟧，下接 BP / 外部核验 全宽段落），
+ * 取代原「4 等宽表格」——长段落不再被压进 25% 窄柱、每行约 10 字换行的糟糕观感。
+ */
 export function overviewToDocument(overview: ProjectOverview, projectName: string): Document {
-  const lines: string[] = [`> 档案完整度 ${overview.completeness}%`];
+  const lines: string[] = [];
+  const push = (block: string) => { lines.push(block, ''); }; // 每块后补空行 → marked 视为独立段落
+  push(`> 档案完整度 ${overview.completeness}%`);
   for (const m of OV_MODULES) {
     const mod = overview.modules[m.key];
     if (!mod) continue;
-    const rows: string[] = [];
-    for (const f of m.fields) {
-      const fd = mod.fields?.[f.id];
-      if (!fd) continue;
-      const bp = fd.bp?.value ?? '';
-      const ext = fd.ext?.value ?? '';
-      if (!bp && !ext) continue;
-      rows.push(`| ${f.label} | ${cell(bp)} | ${cell(ext)} | ${OV_STATUS[fd.status] ?? fd.status} |`);
+    const fields = m.fields
+      .map((f) => ({ f, fd: mod.fields?.[f.id] }))
+      .filter((x) => x.fd && (x.fd.bp?.value || x.fd.ext?.value));
+    if (!fields.length && !mod.background?.text) continue;
+    push(`## ${m.label}`);
+    for (const { f, fd } of fields) {
+      push(`**${f.label}**　⟦${OV_STATUS[fd!.status] ?? fd!.status}⟧`);
+      const bp = clean(fd!.bp?.value);
+      const ext = clean(fd!.ext?.value);
+      if (bp) push(`**项目方陈述**　${bp}`); // 主：项目方自述（原「BP」，改用更友好的措辞）
+      if (ext) push(`> **外部核验**　${ext}`); // 次：外部核验 → 引用块（缩进+浅色+左边条）
     }
-    if (!rows.length && !mod.background?.text) continue;
-    lines.push(`\n## ${m.label}`);
-    if (rows.length) {
-      lines.push('| 字段 | BP | 外部核验 | 对账 |', '| --- | --- | --- | --- |', ...rows);
-    }
-    if (mod.background?.text) lines.push(`\n**行业背景**：${mod.background.text}`);
+    if (mod.background?.text) push(`**行业背景**　${clean(mod.background.text)}`);
     if (mod.references?.length) {
-      lines.push('\n参考来源：');
+      // 参考来源作为一个列表块（连续行，块间不留空行），末尾补空行
+      lines.push('参考来源：');
       for (const r of mod.references) lines.push(`- [${r.n}] ${r.title}${r.site ? `（${r.site}）` : ''} ${r.url}`);
+      lines.push('');
     }
   }
   const now = new Date().toISOString();
