@@ -62,7 +62,7 @@ app.post('/register', async (c) => {
   try {
     // 每个账号建独立机构，实现账号粒度隔离（orgId 即账号边界）；同 org 内未来可加多名 staff 组团队
     const orgId = uid('org_');
-    await db.insert(schema.organizations).values({ id: orgId, name: `${body.data.name}的工作区`, type: 'VC', credits: 300 }); // 新账号初始积分
+    await db.insert(schema.organizations).values({ id: orgId, name: `${body.data.name}的工作区`, type: 'VC', credits: 150 }); // 新账号初始积分
     await db.insert(schema.users).values({
       id: userId,
       name: body.data.name,
