@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { AGENTS, type AgentId, type OverviewModuleKey } from '@ainvestor/shared';
 import { RefCollector, type ResearchTool } from '@ainvestor/agents';
 import { db, schema } from '../db';
-import { loadProjectRow, loadSourcesRawText } from './context';
+import { loadProjectRow, loadSourcesStructured } from './context';
 import { bochaSearch } from './search';
 import { wechatSearch } from './searchWechat';
 
@@ -112,27 +112,32 @@ function pageAt(full: string, idx: number): number | null {
   return last;
 }
 
-/** 关键词检索 BP 及上传资料原文（内部；返回带「第 N 页」页码，供模型标注〔BP p.N〕） */
+/** 关键词检索全部上传材料原文（内部；逐文件检索，返回带「来源文件标签 + 文件内页码」的段落） */
 function searchSourcesTool(projectId: string): ResearchTool {
   return {
     name: 'search_sources',
-    description: '在本项目 BP 及上传资料全文中按关键词检索相关段落（返回所在页码）。用于核验项目方自述事实，对 BP 内容引用时用〔BP p.N〕。',
+    description:
+      '在本项目全部上传材料（BP、财务模型、访谈、备忘录、MOU 等）全文中按关键词检索相关段落。' +
+      '每条结果前带其来源文件标签〔文件名 p.N〕，引用时**原样照抄该标签**（不要一律写成 BP）。',
     parameters: z.object({ query: z.string().describe('检索关键词，可空格分隔多个') }),
     execute: async (args) => {
       const terms = String(args.query ?? '').split(/\s+/).filter(Boolean);
-      // 直查资料全文（不受注入预算截断）→ 大文件/被截断的财务明细也能按需捞回（P2）。
-      const full = await loadSourcesRawText(projectId);
-      if (!full) return '（项目暂无已解析资料）';
-      const paras = full.split(/\n{2,}/).map((p) => p.trim()).filter((p) => p && !/^#\s*第\s*\d+\s*页$/.test(p));
-      const pick = terms.length ? paras.filter((p) => terms.some((t) => p.includes(t))) : paras.slice(0, 6);
-      if (!pick.length) return `（BP 中未找到含「${terms.join(' / ')}」的段落）`;
-      return pick
-        .slice(0, 6)
-        .map((p) => {
-          const pg = pageAt(full, full.indexOf(p));
-          return `${pg ? `〔BP p.${pg}〕` : '〔BP〕'} ${p.slice(0, 400)}`;
-        })
-        .join('\n---\n');
+      // 直查资料全文（不受注入预算截断）→ 大文件/被截断的财务明细也能按需捞回（P2）。逐文件检索以保留来源身份。
+      const srcs = await loadSourcesStructured(projectId);
+      if (!srcs.length) return '（项目暂无已解析资料）';
+      const hits: string[] = [];
+      for (const s of srcs) {
+        const paras = s.text.split(/\n{2,}/).map((p) => p.trim()).filter((p) => p && !/^#\s*第\s*\d+\s*页$/.test(p));
+        const pick = terms.length ? paras.filter((p) => terms.some((t) => p.includes(t))) : paras.slice(0, 2);
+        for (const p of pick) {
+          const pg = pageAt(s.text, s.text.indexOf(p)); // 页码按**该文件内部**计，不跨文件混号
+          hits.push(`${pg ? `〔${s.label} p.${pg}〕` : `〔${s.label}〕`} ${p.slice(0, 400)}`);
+          if (hits.length >= 6) break;
+        }
+        if (hits.length >= 6) break;
+      }
+      if (!hits.length) return `（上传材料中未找到含「${terms.join(' / ')}」的段落）`;
+      return hits.join('\n---\n');
     },
   };
 }

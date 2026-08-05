@@ -16,18 +16,18 @@ interface Props {
 }
 
 type Ref = { n: number; title: string; url: string; site?: string };
-type InternalRef = { page: number; excerpt: string };
+type InternalRef = { source?: string; page: number; excerpt: string };
 
-/** BP 内部引用小胶囊（hover 看摘要） */
-function BpChip({ page, excerpt }: { page?: number; excerpt?: string }) {
+/** 内部引用小胶囊（显示来源文件标签 + 页码，hover 看摘要） */
+function SourceRefChip({ label, page, excerpt }: { label?: string; page?: number; excerpt?: string }) {
   const t = useT();
   return (
     <span
       title={excerpt || t('doc.bpUpload')}
-      className="ios26-chip inline-flex items-center gap-1 rounded-[9px] px-2 py-1 text-[11px]"
+      className="ios26-chip inline-flex max-w-[240px] items-center gap-1 rounded-[9px] px-2 py-1 text-[11px]"
     >
       <FileText size={12} className="flex-shrink-0 text-neutral-400" />
-      <span className="font-medium text-[var(--ios26-text)]">BP{page ? ` p.${page}` : ''}</span>
+      <span className="truncate font-medium text-[var(--ios26-text)]">{label || 'BP'}{page ? ` p.${page}` : ''}</span>
     </span>
   );
 }
@@ -38,28 +38,39 @@ function BpChip({ page, excerpt }: { page?: number; excerpt?: string }) {
  */
 function CitedBody({ markdown, references, internalRefs }: { markdown: string; references?: Ref[]; internalRefs?: InternalRef[] }) {
   const refByN = new Map((references ?? []).map((r) => [r.n, r]));
-  const bpByPage = new Map((internalRefs ?? []).map((r) => [r.page, r]));
+  const intByKey = new Map((internalRefs ?? []).map((r) => [`${r.source ?? ''}|${r.page}`, r]));
   const blocks = markdown.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
   return (
     <>
       {blocks.map((block, bi) => {
         const extNums = [...new Set([...block.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])))].filter((n) => refByN.has(n));
-        const bpPages = [...new Set([...block.matchAll(/〔\s*BP\s*p\.?\s*(\d+)\s*〕/g)].map((m) => Number(m[1])))];
-        const hasBareBp = bpPages.length === 0 && /〔\s*BP[^〕]*〕/.test(block);
+        // 内部引用：〔文件标签 p.N〕/〔文件标签〕（多文件精确溯源）；排除〔推断〕与纯数字（外部编号）
+        const intCites: { label: string; page: number }[] = [];
+        const seen = new Set<string>();
+        const addCite = (raw: string, page: number) => {
+          const label = raw.trim();
+          if (!label || label === '推断' || /^\d+$/.test(label)) return;
+          const k = `${label}|${page}`;
+          if (!seen.has(k)) { seen.add(k); intCites.push({ label, page }); }
+        };
+        for (const m of block.matchAll(/〔\s*([^〕]+?)\s*p\.?\s*(\d+)\s*〕/g)) addCite(m[1], Number(m[2]));
+        for (const m of block.matchAll(/〔\s*([^〕]+?)\s*〕/g)) { if (/p\.?\s*\d+\s*$/.test(m[1].trim())) continue; addCite(m[1], 0); }
         const text = block
           .replace(/\[\d+\]/g, '')
-          .replace(/〔\s*BP[^〕]*〕/g, '')
+          // 剥离内部引用记号，但保留〔推断〕
+          .replace(/〔\s*([^〕]+?)\s*〕/g, (full, inner) => (String(inner).trim() === '推断' ? full : ''))
           .replace(/[ \t]{2,}/g, ' ')
           .replace(/\s+([，。；、：！？）])/g, '$1')
           .trim();
-        const hasCaps = extNums.length > 0 || bpPages.length > 0 || hasBareBp;
+        const hasCaps = extNums.length > 0 || intCites.length > 0;
         return (
           <div key={bi}>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
             {hasCaps && (
               <div className="not-prose mb-3 -mt-1.5 flex flex-wrap gap-1.5">
-                {bpPages.map((p) => <BpChip key={`p${p}`} page={p} excerpt={bpByPage.get(p)?.excerpt} />)}
-                {hasBareBp && <BpChip key="bp" />}
+                {intCites.map((c) => (
+                  <SourceRefChip key={`i${c.label}|${c.page}`} label={c.label} page={c.page || undefined} excerpt={intByKey.get(`${c.label}|${c.page}`)?.excerpt} />
+                ))}
                 {extNums.map((n) => <SourceChip key={`e${n}`} src={refByN.get(n)!} />)}
               </div>
             )}
@@ -104,9 +115,9 @@ function ReferenceTabs({ references, internalRefs }: { references?: Ref[]; inter
       )}
       {tab === 'int' && (
         <ol className="space-y-2">
-          {int.map((r) => (
-            <li key={r.page} className="text-[12px] leading-relaxed">
-              <span className="inline-flex items-center gap-1 font-bold text-[var(--ios26-text)]"><FileText size={12} className="text-neutral-400" /> {t('doc.bpPage', { n: r.page })}</span>
+          {int.map((r, i) => (
+            <li key={`${r.source ?? ''}|${r.page}|${i}`} className="text-[12px] leading-relaxed">
+              <span className="inline-flex items-center gap-1 font-bold text-[var(--ios26-text)]"><FileText size={12} className="text-neutral-400" /> {r.source ?? 'BP'}{r.page ? ` · ${t('doc.bpPage', { n: r.page })}` : ''}</span>
               <p className="mt-0.5 text-neutral-500 dark:text-neutral-400">{r.excerpt}</p>
             </li>
           ))}

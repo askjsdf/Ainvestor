@@ -54,6 +54,30 @@ async function parsedSources(projectId: string): Promise<Array<{ name: string; t
   return out;
 }
 
+/** 资料引用标签：去扩展名 + 折叠空白 + 按词边界截断，作为正文引用来源名（如〔Genesis Financial Model〕〔红杉访谈〕）。 */
+export function sourceLabel(name: string): string {
+  const s = name.replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (s.length <= 28) return s;
+  const cut = s.slice(0, 28);
+  const sp = cut.lastIndexOf(' ');
+  return sp > 16 ? cut.slice(0, sp) : cut; // 尽量不在词中间断，避免模型无法逐字照抄
+}
+
+/** 带引用标签的结构化资料（去重/前置后）。供注入头、search_sources、内部引用解析统一取用，保证标签一致。 */
+export async function loadSourcesStructured(
+  projectId: string,
+): Promise<Array<{ name: string; label: string; text: string }>> {
+  const parsed = await parsedSources(projectId);
+  const seen = new Map<string, number>();
+  return parsed.map((s) => {
+    let label = sourceLabel(s.name);
+    const n = (seen.get(label) ?? 0) + 1;
+    seen.set(label, n);
+    if (n > 1) label = `${label}#${n}`; // 标签重名 → 加序号，保证可唯一定位
+    return { name: s.name, label, text: s.text };
+  });
+}
+
 export async function loadProjectRow(projectId: string) {
   const [p] = await db.select().from(schema.projects).where(eq(schema.projects.id, projectId)).limit(1);
   return p;
@@ -77,7 +101,7 @@ export function factCardOf(proj: { factCard?: string | null; note?: NoteItem[] |
  * 从根上修「先传 BP 吃满预算、后传财务/访谈被清零」的上下文匮乏 bug。
  */
 export async function loadSourcesText(projectId: string, capTokens = config.ctx.sourcesTokens): Promise<string> {
-  const parsed = await parsedSources(projectId);
+  const parsed = await loadSourcesStructured(projectId);
   if (!parsed.length) return '';
   const sizes = parsed.map((s) => estimateTokens(s.text));
   const floors = parsed.map((s) => sourceFloor(s.name, config.ctx.perSourceFloorTokens));
@@ -90,8 +114,9 @@ export async function loadSourcesText(projectId: string, capTokens = config.ctx.
     if (r.truncated) truncated++;
     usedTokens += r.tokens;
     detail.push({ name: s.name, raw: sizes[i], alloc: r.tokens, truncated: r.truncated });
+    // 资料头带「引用标签」：正文引用本文件内容时用〔标签 p.N〕，实现多文件精确溯源（不再一律 BP）。
     return (
-      `--- 资料：${s.name} ---\n${r.text}` +
+      `--- 资料：${s.name}（引用标签〔${s.label}〕）---\n${r.text}` +
       (r.truncated ? '\n…（本文件较长，已按配额截断；可在对话中检索或提高 CTX_SOURCES_TOKENS）' : '')
     );
   });

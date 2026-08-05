@@ -16,7 +16,7 @@ import {
 import { AGENTS, teamConversationId, DUE_DILIGENCE_SUBSTEPS, type AgentId, type DocumentKind, type OverviewStep, type Report, type ResearchThinkingBlock } from '@ainvestor/shared';
 import { eventHub } from '../events/hub';
 import { uid } from '../lib';
-import { loadProjectRow, factCardOf, loadSourcesText } from './context';
+import { loadProjectRow, factCardOf, loadSourcesText, loadSourcesStructured } from './context';
 import { buildResearchTools } from './researchTools';
 import { refreshProject } from './runner';
 
@@ -81,20 +81,47 @@ export interface ResearchOverrides {
 
 type Ref = { n: number; title: string; url: string; site?: string };
 
-/** 从最终正文里被引用的〔BP p.N〕，提取对应页码的摘要（供「内部资料」tab 展示） */
-function buildInternalRefs(markdown: string, bp: string): { page: number; excerpt: string }[] {
-  const pages = new Set<number>();
-  for (const m of markdown.matchAll(/〔\s*BP\s*p\.?\s*(\d+)\s*〕/g)) pages.add(Number(m[1]));
-  if (!pages.size || !bp) return [];
-  const map = new Map<number, string>();
-  const parts = bp.split(/#\s*第\s*(\d+)\s*页/);
-  for (let i = 1; i < parts.length; i += 2) {
-    const pg = Number(parts[i]);
-    if (!map.has(pg)) map.set(pg, (parts[i + 1] || '').trim());
+/**
+ * 从最终正文里被引用的〔文件标签 p.N〕/〔文件标签〕，按来源文件+页码提取摘要（供「内部资料」tab 展示）。
+ * 多文件精确溯源：不再一律归到 BP，未知标签（模型编造）跳过，〔推断〕/纯数字（外部编号）排除。
+ */
+function buildInternalRefs(
+  markdown: string,
+  sources: { name: string; label: string; text: string }[],
+): { source: string; page: number; excerpt: string }[] {
+  const byLabel = new Map(sources.map((s) => [s.label, s]));
+  // 容错解析：模型可能写全名/略改标签 → 精确命中优先，否则前缀/包含匹配到某份文件，统一归一到其规范标签。
+  const resolve = (cited: string): { name: string; label: string; text: string } | undefined => {
+    if (byLabel.has(cited)) return byLabel.get(cited);
+    return sources.find((s) => cited.startsWith(s.label) || s.label.startsWith(cited) || s.name.includes(cited));
+  };
+  const cites = new Map<string, { label: string; page: number }>();
+  const add = (raw: string, page: number) => {
+    const cited = raw.trim();
+    if (!cited || cited === '推断' || /^\d+$/.test(cited)) return;
+    const src = resolve(cited);
+    if (!src) return; // 认不出的标签（模型编造）跳过
+    cites.set(`${src.label}|${page}`, { label: src.label, page });
+  };
+  for (const m of markdown.matchAll(/〔\s*([^〕]+?)\s*p\.?\s*(\d+)\s*〕/g)) add(m[1], Number(m[2]));
+  for (const m of markdown.matchAll(/〔\s*([^〕]+?)\s*〕/g)) {
+    if (/p\.?\s*\d+\s*$/.test(m[1].trim())) continue; // 带页的已由上一条覆盖
+    add(m[1], 0);
   }
-  return [...pages]
-    .sort((a, b) => a - b)
-    .map((pg) => ({ page: pg, excerpt: (map.get(pg) || '（该页无文本）').replace(/\s+/g, ' ').slice(0, 220) }));
+  if (!cites.size) return [];
+  const pageText = (text: string, pg: number): string => {
+    if (!pg) return text;
+    const parts = text.split(/#\s*第\s*(\d+)\s*页/);
+    for (let i = 1; i < parts.length; i += 2) if (Number(parts[i]) === pg) return (parts[i + 1] || '').trim();
+    return '';
+  };
+  return [...cites.values()]
+    .sort((a, b) => a.label.localeCompare(b.label) || a.page - b.page)
+    .map(({ label, page }) => {
+      const src = byLabel.get(label)!;
+      const excerpt = (pageText(src.text, page) || src.text || '（无文本）').replace(/\s+/g, ' ').slice(0, 220);
+      return { source: label, page, excerpt };
+    });
 }
 
 /**
@@ -288,9 +315,10 @@ export async function runResearchReport(
     const w = await writeReport(model, { goal, plan, findings: exec.findings, references: refs.list(), budget: goal.budget, sourcesText: bp }, onStep);
     // 剪枝 + 重排：只保留正文引用到的外部来源，并把 [20][22][45] 重排成 [1][2][3]（正文与列表同步）
     const { markdown, references } = renumberCitations(w.markdown, refs.list());
-    const internalRefs = buildInternalRefs(markdown, bp);
+    const structured = await loadSourcesStructured(projectId); // 按文件标签解析内部引用（多文件精确溯源）
+    const internalRefs = buildInternalRefs(markdown, structured);
     // eslint-disable-next-line no-console
-    console.log(`[research][${agentId}] 📝 报告完成：外部来源 ${references.length} 条（搜集 ${refs.list().length} 条）/ 内部BP页 ${internalRefs.length} / 思考块 ${trace.length}`);
+    console.log(`[research][${agentId}] 📝 报告完成：外部来源 ${references.length} 条（搜集 ${refs.list().length} 条）/ 内部引用 ${internalRefs.length} / 思考块 ${trace.length}`);
 
     const CHUNK = 16;
     for (let i = 0; i < markdown.length; i += CHUNK) {

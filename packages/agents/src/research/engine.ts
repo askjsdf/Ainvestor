@@ -70,7 +70,7 @@ ${goal.objective}
 # 固定分析框架（report 骨架，顺序固定、不可增删）
 ${framework.map((d, i) => `${i + 1}. ${d}`).join('\n')}
 
-# 已知背景（项目资料 + BP 摘要 + 背景调查总览摘要）
+# 已知背景（项目上传材料 + 背景调查总览摘要）
 ${contextDigest || '（暂无背景，请基于专业经验规划）'}
 
 请**为上面每一个框架维度，按顺序各给出一句本项目的研究方向**（items 数组，与框架维度一一对应、长度相同）。
@@ -90,7 +90,7 @@ ${contextDigest || '（暂无背景，请基于专业经验规划）'}
   // eslint-disable-next-line no-console
   console.log(`[research][${goal.agentId}] 📋 计划：${steps.length} 维度 — ${steps.map((s) => s.dimension).join(' / ')}`);
   onStep?.({ kind: 'plan', text: `计划就绪：${steps.length} 个研究维度` });
-  return { title: object.title || goal.title, steps, sources: ['BP 资料', '背景调查总览', 'web 搜索'] };
+  return { title: object.title || goal.title, steps, sources: ['上传材料', '背景调查总览', 'web 搜索'] };
 }
 
 const WebQuerySchema = z.object({
@@ -165,7 +165,7 @@ export async function executeResearch(
   // 思考块①：确立研究框架（Gemini 式开场）
   onThinking?.({
     title: '确立研究框架',
-    text: `为系统完成《${goal.title}》，我梳理出 ${plan.steps.length} 个研究维度：${plan.steps.map((s) => s.dimension ?? s.question).join('、')}。接下来将围绕这些维度，结合 BP、背景调查与外部检索逐一深入。`,
+    text: `为系统完成《${goal.title}》，我梳理出 ${plan.steps.length} 个研究维度：${plan.steps.map((s) => s.dimension ?? s.question).join('、')}。接下来将围绕这些维度，结合上传材料、背景调查与外部检索逐一深入。`,
     sources: [],
   });
 
@@ -239,7 +239,7 @@ ${wechatTool ? '另外再给 1 条 **wechatKeyword**（微信公众号搜一搜�
 # 内部·背景调查总览（[n] 为外部来源编号）
 ${overviewDigest.slice(0, 4500) || '（无）'}
 ${upstreamDigest ? `\n# 内部·上游专家报告（节选）\n${upstreamDigest.slice(0, 4000)}\n` : ''}
-# 内部·BP 相关段（〔BP p.N〕为页码）
+# 内部·上传材料相关段（每段前的〔文件名 p.N〕即该内容的来源标签）
 ${bpSec || '（无）'}
 
 # 外部检索结果（web 搜索 + 微信公众号，[n] 为来源编号）
@@ -248,7 +248,7 @@ ${webOuts.join('\n') || '（本维度无有效外部结果）'}
 # 任务
 基于以上证据，用 3-6 句话写出本维度「${dim}」的关键发现（含具体数据/事实/疑点）。
 - 外部数据/事实 → 用**半角方括号** [n]（如 [1] [2]，编号即上方来源），**不要用全角〔〕**；
-- BP 内容 → 用〔BP p.N〕；没有证据支撑处 → 写〔推断〕；绝不编造来源编号或数据。`,
+- 上传材料内容 → **原样照抄该段前的〔文件名 p.N〕标签**（如〔Genesis Financial Model p.3〕〔红杉访谈〕），不要一律写成 BP；没有证据支撑处 → 写〔推断〕；绝不编造来源编号或数据。`,
 
         temperature: 0.4,
         maxTokens: 1200,
@@ -352,7 +352,7 @@ export async function writeReport(
     ? references.map((r) => `[${r.n}] ${r.title} — ${r.url}`).join('\n')
     : '（无外部来源）';
   const bpBlock = sourcesText?.trim()
-    ? `\n# 项目 BP / 上传资料（第一手材料，含「第 N 页」页码）\n${sourcesText.trim()}\n`
+    ? `\n# 项目上传材料（第一手材料；每份资料头标有「引用标签〔…〕」，PDF 含「第 N 页」页码）\n${sourcesText.trim()}\n`
     : '';
 
   const { text } = await generateText({
@@ -370,10 +370,10 @@ ${evidence}
 ${refList}
 
 # 写作要求
-- 以 BP / 上传资料为第一手依据，结合调研发现写作；判断要有出处、可追溯。
+- 以上传材料为第一手依据，结合调研发现写作；判断要有出处、可追溯。
 - **引用规范（两种记号严格区分，不可混用）**：
   · 外部来源 → 必须用**半角方括号** [n]（如 [1] [2]，n 为上面来源表编号），**不要用全角〔〕**——渲染时会变成可跳转链接；
-  · BP / 上传资料 → 用全角〔BP p.N〕（N 为「第 N 页」页码；无页码则写〔BP〕，不要自己编"〔BP股权结构〕"这类标签）；
+  · 上传材料 → 用全角〔文件名 p.N〕，**文件名取资料头/检索结果里的「引用标签」**（如〔Genesis Financial Model p.3〕〔红杉访谈〕〔Investor Memo p.5〕；无页码则省略 p.N）；**不要一律写 BP，也不要自己编"〔BP股权结构〕"这类标签**；
   · 没有出处的判断写〔推断〕，不要编造来源编号或页码。
 - **充分引用**：上面「调研发现」里已带了大量来源编号 [n]，写作时**务必保留并尽可能多地引用**这些来源——凡是引用自外部的数据/事实/竞品/政策，都要带上对应 [n]，不要在压缩时把来源丢掉。一篇扎实的报告通常会引用 8 条以上外部来源。
 - 结构清晰、洞察优先、避免堆砌。直接输出 Markdown 正文，不要输出评分或 JSON。`,

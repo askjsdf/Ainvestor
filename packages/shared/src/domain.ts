@@ -298,8 +298,9 @@ export interface Report {
   conversationId?: string;
   /** Deep research 引用来源（正文 [n] 指向此表）。由研究引擎产出 */
   references?: { n: number; title: string; url: string; site?: string }[];
-  /** Deep research 内部依据（被引用的 BP 页码 + 摘要），供「内部资料」tab 展示 */
-  internalRefs?: { page: number; excerpt: string }[];
+  /** Deep research 内部依据（被引用的上传材料：来源文件标签 + 页码 + 摘要），供「内部资料」tab 展示。
+   * source=文件引用标签（多文件精确溯源）；page=文件内页码（0/缺省=无页码，如 Excel/docx）。 */
+  internalRefs?: { source?: string; page: number; excerpt: string }[];
   /** Deep research 思考过程（Gemini 式叙事块），留存供回看 */
   trace?: ResearchThinkingBlock[];
   createdAt: string;
