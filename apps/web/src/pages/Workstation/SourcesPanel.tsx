@@ -41,20 +41,20 @@ function ParseBadge({ status }: { status?: Source['parseStatus'] }) {
   const t = useT();
   if (!status || status === 'pending') {
     return (
-      <span className="ml-0.5 inline-flex items-center gap-0.5 text-amber-500">
+      <span className="inline-flex flex-shrink-0 items-center gap-0.5 whitespace-nowrap text-amber-500">
         <Loader2 size={10} className="animate-spin" /> {t('src.parsing')}
       </span>
     );
   }
   if (status === 'parsed') {
     return (
-      <span className="ml-0.5 inline-flex items-center gap-0.5 text-emerald-500">
+      <span className="inline-flex flex-shrink-0 items-center gap-0.5 whitespace-nowrap text-emerald-500">
         <CheckCircle2 size={10} /> {t('src.parsed')}
       </span>
     );
   }
   return (
-    <span className="ml-0.5 inline-flex items-center gap-0.5 text-red-400">
+    <span className="inline-flex flex-shrink-0 items-center gap-0.5 whitespace-nowrap text-red-400">
       <AlertTriangle size={10} /> {status === 'unsupported' ? t('src.unsupported') : t('src.failed')}
     </span>
   );
@@ -75,11 +75,13 @@ function SourceRow({ source, onPreview, onDelete }: { source: Source; onPreview:
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs font-bold text-[var(--ios26-text)]">{source.name}</p>
-        <p className="flex items-center gap-1 text-[10px] font-medium text-[var(--ios26-muted)]">
-          {source.generatedByAgentId ? t('src.aiPrefix') : ''}
-          {source.size} · {source.uploadedAt}
+        <div className="flex items-center gap-1.5 text-[10px] font-medium text-[var(--ios26-muted)]">
+          <span className="truncate">
+            {source.generatedByAgentId ? t('src.aiPrefix') : ''}
+            {source.size} · {source.uploadedAt}
+          </span>
           <ParseBadge status={source.parseStatus} />
-        </p>
+        </div>
       </div>
       <div className="flex flex-shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
         <button
@@ -280,6 +282,9 @@ export function SourcesPanel({
 
   const uploaded = sources.filter((s) => !s.generatedByAgentId);
   const generated = sources.filter((s) => s.generatedByAgentId);
+  // 上传解析进度：仍在解析(pending)的份数 + 已成功解析份数，用于顶部进度提示
+  const parsingCount = uploaded.filter((s) => !s.parseStatus || s.parseStatus === 'pending').length;
+  const parsedCount = uploaded.filter((s) => s.parseStatus === 'parsed').length;
   const chatThreads = useMemo(() => {
     const defaults = ['investment_director', 'preliminary_screening', 'tech_savvy_master', 'market_researcher', 'financial_analyst', 'legal_expert', 'investment_manager'];
     const activeAgents = AGENT_LIST.filter((agent) => agent.id !== 'meeting_manager').filter(
@@ -371,6 +376,20 @@ export function SourcesPanel({
             </label>
           ) : (
             <>
+              {parsingCount > 0 && (
+                <div className="mx-1 mb-1.5 mt-1 rounded-[10px] bg-amber-500/10 px-2.5 py-1.5">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                    <Loader2 size={11} className="animate-spin" />
+                    {t('src.parseProgress', { done: parsedCount, total: uploaded.length })}
+                  </div>
+                  <div className="mt-1 h-1 overflow-hidden rounded-full bg-amber-500/20">
+                    <div
+                      className="h-full rounded-full bg-amber-500 transition-all"
+                      style={{ width: `${Math.round((parsedCount / Math.max(1, uploaded.length)) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
               {uploaded.map((s) => (
                 <SourceRow key={s.id} source={s} onPreview={setPreview} onDelete={onDelete} />
               ))}

@@ -5,7 +5,8 @@ export const config = {
   port: Number(process.env.PORT ?? 3001),
   jwtSecret: process.env.JWT_SECRET ?? 'dev-secret-change-me',
   accessTtl: process.env.ACCESS_TTL ?? '15m',
-  refreshTtl: process.env.REFRESH_TTL ?? '7d',
+  // 会话保持 30 天（滑动窗口）：只要用户在 30 天内来用过，refresh 就轮换、窗口顺延，基本不掉线。
+  refreshTtl: process.env.REFRESH_TTL ?? '30d',
   /** PGlite 数据目录；留空则用内存库（每次启动重置 + 重新 seed） */
   dataDir: process.env.DATA_DIR || undefined,
   /** 文件（上传/产出）落盘目录；默认与数据目录同级的 *-files；留空回退 ./blobs */

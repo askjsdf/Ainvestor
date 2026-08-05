@@ -32,6 +32,7 @@ import { tl } from '@/i18n';
 
 const TOKEN_KEY = 'ainvestor.tokens';
 const USER_KEY = 'ainvestor.user';
+const REMEMBER_KEY = 'ainvestor.remember';
 
 export class RealClient implements AInvestorClient {
   private base: string;
@@ -39,6 +40,8 @@ export class RealClient implements AInvestorClient {
   private user: User | null = null;
   private access = '';
   private refresh = '';
+  private remember = true; // 记住我：true→localStorage(跨重启保留)；false→sessionStorage(关浏览器即失效)
+  private sessionExpiredHandled = false;
 
   constructor(base: string) {
     this.base = base.replace(/\/$/, '');
@@ -49,14 +52,38 @@ export class RealClient implements AInvestorClient {
         ? location.origin.replace(/^http/, 'ws')
         : '';
     try {
-      const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
+      this.remember = localStorage.getItem(REMEMBER_KEY) !== '0';
+      // 读取时两处都看：sessionStorage(未记住的本次会话) 优先，其次 localStorage(记住我)
+      const t = JSON.parse(sessionStorage.getItem(TOKEN_KEY) ?? localStorage.getItem(TOKEN_KEY) ?? 'null');
       if (t) {
         this.access = t.accessToken;
         this.refresh = t.refreshToken;
       }
-      this.user = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+      this.user = JSON.parse(sessionStorage.getItem(USER_KEY) ?? localStorage.getItem(USER_KEY) ?? 'null');
     } catch {
       /* ignore */
+    }
+  }
+
+  /** 按「记住我」把会话写入对应存储（记住→localStorage，否则→sessionStorage），并清另一处，避免残留。 */
+  private persistSession() {
+    const primary = this.remember ? localStorage : sessionStorage;
+    const other = this.remember ? sessionStorage : localStorage;
+    primary.setItem(TOKEN_KEY, JSON.stringify({ accessToken: this.access, refreshToken: this.refresh }));
+    if (this.user) primary.setItem(USER_KEY, JSON.stringify(this.user));
+    localStorage.setItem(REMEMBER_KEY, this.remember ? '1' : '0');
+    other.removeItem(TOKEN_KEY);
+    other.removeItem(USER_KEY);
+  }
+
+  /** 会话彻底失效（access+refresh 都过期）：清登录态 + 跳登录页并提示，登录后跳回原页。 */
+  private handleSessionExpired() {
+    if (this.sessionExpiredHandled) return; // 并发 401 只处理一次
+    this.sessionExpiredHandled = true;
+    void this.logout();
+    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+      const from = encodeURIComponent(window.location.pathname + window.location.search);
+      window.location.href = `/login?expired=1&from=${from}`;
     }
   }
 
@@ -72,6 +99,11 @@ export class RealClient implements AInvestorClient {
     if (res.status === 401 && retry && this.refresh) {
       const ok = await this.tryRefresh();
       if (ok) return this.req<T>(path, init, false);
+    }
+    // 会话彻底失效（access 过期且 refresh 也失败/过期）→ 干净地跳登录页，而不是被上层误报成「API 未启动」
+    if (res.status === 401) {
+      this.handleSessionExpired();
+      throw new Error('401 SESSION_EXPIRED');
     }
     // 积分不足：全局提示（各处动作多为 fire-and-forget，这里是唯一choke point）
     if (res.status === 402) {
@@ -96,7 +128,7 @@ export class RealClient implements AInvestorClient {
       const t = await res.json();
       this.access = t.accessToken;
       this.refresh = t.refreshToken;
-      localStorage.setItem(TOKEN_KEY, JSON.stringify(t));
+      this.persistSession(); // 续期后写回当前存储（滑动会话：refresh 也轮换、窗口顺延）
       return true;
     } catch {
       return false;
@@ -106,13 +138,14 @@ export class RealClient implements AInvestorClient {
   async login(input: LoginInput): Promise<User> {
     const r = await this.req<{ user: User; accessToken: string; refreshToken: string }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({ email: input.email, password: input.password }),
     });
+    this.remember = input.remember !== false; // 默认记住我
     this.access = r.accessToken;
     this.refresh = r.refreshToken;
     this.user = r.user;
-    localStorage.setItem(TOKEN_KEY, JSON.stringify({ accessToken: r.accessToken, refreshToken: r.refreshToken }));
-    localStorage.setItem(USER_KEY, JSON.stringify(r.user));
+    this.sessionExpiredHandled = false;
+    this.persistSession();
     return r.user;
   }
 
@@ -121,11 +154,12 @@ export class RealClient implements AInvestorClient {
       method: 'POST',
       body: JSON.stringify(input),
     });
+    this.remember = true; // 注册即登录，默认记住
     this.access = r.accessToken;
     this.refresh = r.refreshToken;
     this.user = r.user;
-    localStorage.setItem(TOKEN_KEY, JSON.stringify({ accessToken: r.accessToken, refreshToken: r.refreshToken }));
-    localStorage.setItem(USER_KEY, JSON.stringify(r.user));
+    this.sessionExpiredHandled = false;
+    this.persistSession();
     return r.user;
   }
 
@@ -135,6 +169,9 @@ export class RealClient implements AInvestorClient {
     this.refresh = '';
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(REMEMBER_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(USER_KEY);
   }
 
   getCurrentUser(): User | null {

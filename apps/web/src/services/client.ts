@@ -26,6 +26,8 @@ import type {
 export interface LoginInput {
   email: string;
   password: string;
+  /** 记住我：true(默认)→跨浏览器重启保持登录；false→关闭浏览器即失效 */
+  remember?: boolean;
 }
 
 export interface RegisterInput {

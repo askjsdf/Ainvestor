@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Mail, Lock, Loader2, ArrowRight, UserRound, Ticket, X } from 'lucide-react';
 import { useAppStore } from '@/store/appStore';
 import { Markdown } from '@/components/Markdown';
@@ -20,10 +20,14 @@ export function LoginPage() {
   const login = useAppStore((s) => s.login);
   const register = useAppStore((s) => s.register);
   const navigate = useNavigate();
+  const [sp] = useSearchParams();
+  const from = sp.get('from');
+  const sessionExpired = sp.get('expired') === '1';
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
+  const [remember, setRemember] = useState(true); // 记住我，默认勾选
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -42,9 +46,10 @@ export function LoginPage() {
       if (mode === 'register') {
         await register({ name, email, password, inviteCode: inviteCode.trim() });
       } else {
-        await login({ email, password });
+        await login({ email, password, remember });
       }
-      navigate('/projects');
+      // 会话过期跳登录时带了原页面 → 登录后跳回；否则回项目工作台
+      navigate(from && !from.startsWith('/login') ? from : '/projects');
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (mode === 'register' && msg.includes('403')) {
@@ -110,6 +115,11 @@ export function LoginPage() {
           </p>
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+            {sessionExpired && mode === 'login' && (
+              <div className="rounded-[14px] border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-700">
+                {t('login.sessionExpired')}
+              </div>
+            )}
             {mode === 'register' && (
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-neutral-500">{t('login.displayName')}</label>
@@ -159,6 +169,18 @@ export function LoginPage() {
                 />
               </div>
             </div>
+
+            {mode === 'login' && (
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-500 select-none">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                  className="h-3.5 w-3.5 flex-shrink-0 accent-black"
+                />
+                <span>{t('login.remember')}</span>
+              </label>
+            )}
 
             {mode === 'register' && (
               <div>

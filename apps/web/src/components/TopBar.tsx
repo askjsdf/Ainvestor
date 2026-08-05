@@ -9,12 +9,16 @@ import {
   Settings,
   LogOut,
   BookOpen,
+  BookText,
   Languages,
 } from 'lucide-react';
 import { useUiStore } from '@/store/uiStore';
 import { useAppStore } from '@/store/appStore';
 import { userAvatar } from '@/lib/avatar';
 import { useT } from '@/i18n';
+
+/** 用户手册：独立部署的静态站点，更新升级不依赖本 App 发版。绑定域名后改 VITE_GUIDE_URL 即可。 */
+const GUIDE_URL = import.meta.env.VITE_GUIDE_URL || 'http://119.23.59.0/guide/';
 
 export function TopBar() {
   const t = useT();
@@ -75,6 +79,16 @@ export function TopBar() {
           <BookOpen size={16} />
           <span className="hidden sm:inline">{t('topbar.kb')}</span>
         </button>
+        <a
+          href={GUIDE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={t('topbar.guideTitle')}
+          className="ios26-icon-button flex items-center gap-1.5 rounded-[8px] px-2.5 py-1.5 text-xs font-bold text-neutral-600"
+        >
+          <BookText size={16} />
+          <span className="hidden sm:inline">{t('topbar.guide')}</span>
+        </a>
         <button
           type="button"
           title={t('topbar.langTitle')}

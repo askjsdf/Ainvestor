@@ -70,15 +70,16 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/20 p-4 backdrop-blur-xl">
-      <div className="ios26-card w-full max-w-lg rounded-[24px] p-6">
-        <div className="mb-5 flex items-center justify-between">
+      <div className="ios26-card flex max-h-[90vh] w-full max-w-lg flex-col rounded-[24px]">
+        <div className="flex flex-shrink-0 items-center justify-between p-6 pb-3">
           <h2 className="text-lg font-black text-black">{t('newproject.title')}</h2>
           <button onClick={onClose} className="ios26-icon-button rounded-[11px] p-1.5">
             <X size={20} />
           </button>
         </div>
 
-        <div className="space-y-4">
+        <div className="custom-scrollbar flex-1 overflow-y-auto px-6">
+          <div className="space-y-4 pb-1">
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-neutral-500">{t('newproject.name')}</label>
             <input
@@ -168,9 +169,9 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
             <span className="mt-0.5 text-xs text-neutral-400">{t('newproject.formats')}</span>
           </label>
 
-          {/* 已选文件列表 */}
+          {/* 已选文件列表：限高滚动，避免多选把弹窗撑出屏幕 */}
           {files.length > 0 && (
-            <div className="space-y-1.5">
+            <div className="custom-scrollbar max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
               {files.map((f, i) => (
                 <div key={`${f.name}_${f.size}`} className="flex items-center gap-2 rounded-[12px] bg-black/[0.03] px-3 py-2">
                   <FileText size={14} className="flex-shrink-0 text-neutral-400" />
@@ -187,9 +188,10 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
               ))}
             </div>
           )}
+          </div>
         </div>
 
-        <div className="mt-6 flex gap-3">
+        <div className="flex flex-shrink-0 gap-3 p-6 pt-3">
           <button
             onClick={onClose}
             className="flex-1 rounded-[14px] bg-neutral-100 py-2.5 text-sm font-bold text-neutral-700 hover:bg-neutral-200"
