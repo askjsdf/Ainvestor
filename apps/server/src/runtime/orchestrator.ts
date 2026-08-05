@@ -345,6 +345,11 @@ export function stopRun(projectId: string): void {
 /** auto 跑单个阶段（无计划卡）：尽调=顺序 5 专家；其余深研阶段=单专家 */
 async function runStageAuto(projectId: string, stage: string): Promise<void> {
   if (!_model) return;
+  if (stage === 'background_check') {
+    // 背景调查无 agentId（是 overview 不是研究专家）→ 单独跑 runBackgroundCheck
+    await runBackgroundCheck(projectId, _model);
+    return;
+  }
   if (isDueDiligenceStage(stage)) {
     await runDueDiligenceAuto(projectId, _model);
     return;
@@ -372,7 +377,7 @@ export async function runFullPipeline(projectId: string): Promise<void> {
     let outcome: 'done' | 'stopped' | 'error' = 'done';
     try {
       const proj = await loadProjectRow(projectId);
-      const startIdx = Math.max(1, stageIndex(normalizeStageId(proj?.currentStage))); // 跳过背景调查(idx 0)
+      const startIdx = Math.max(0, stageIndex(normalizeStageId(proj?.currentStage))); // 含背景调查(idx 0)：一键全流程即真·全跑
       for (let i = startIdx; i < PIPELINE_STAGE_IDS.length; i++) {
         if (fullStop.has(projectId) || signal.aborted) { outcome = 'stopped'; break; }
         const stage = PIPELINE_STAGE_IDS[i];
