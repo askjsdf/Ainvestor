@@ -18,7 +18,7 @@ import { userAvatar } from '@/lib/avatar';
 import { useT } from '@/i18n';
 
 /** 用户手册：独立部署的静态站点，更新升级不依赖本 App 发版。绑定域名后改 VITE_GUIDE_URL 即可。 */
-const GUIDE_URL = import.meta.env.VITE_GUIDE_URL || 'http://119.23.59.0/guide/';
+const GUIDE_URL = import.meta.env.VITE_GUIDE_URL || 'https://app.ainvestor.cn/guide/';
 
 export function TopBar() {
   const t = useT();
